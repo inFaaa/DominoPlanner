@@ -1,0 +1,135 @@
+import sys, math, json
+import cadquery as cq
+OUT = sys.argv[1]
+FPS, DUR = 24, 2.5
+G = 9810.0  # mm/s^2
+
+# ---------- parts (mm, beach top at z=0) ----------
+beach = cq.Workplane('XY').box(1200, 800, 20).translate((150, 0, -10))
+dune = cq.Workplane('XY').sphere(300).translate((-200, 0, -250))
+dune = dune.cut(cq.Workplane('XY').box(1000, 1000, 600).translate((-200, 0, -300)))
+DUNE_C, DUNE_R = (-200.0, -250.0), 300.0  # dune sphere centre (x, z) and radius
+COCO_R = 50.0
+PH0 = math.asin(75.0 / 350.0)              # coconut rests high on the dune, released at 0.5 s
+coco0 = (DUNE_C[0] + (DUNE_R + COCO_R) * math.sin(PH0), 0.0, DUNE_C[1] + (DUNE_R + COCO_R) * math.cos(PH0))
+parts = {'beach_dune': beach.union(dune),
+         'coconut': cq.Workplane('XY').sphere(COCO_R).translate(coco0)}
+
+S, TH, HT = 30.0, 8.0, 50.0                # domino spacing, thickness, height
+def domino(x, y, ang):
+    return (cq.Workplane('XY').box(TH, 25, HT).translate((0, 0, HT / 2))
+            .rotate((0, 0, 0), (0, 0, 1), ang).translate((x, y, 0)))
+places = [(i * S, 0.0, 0.0) for i in range(7)]          # main line, 7 dominoes
+jx = 6 * S                                              # Y junction at the 7th domino
+for sgn in (1, -1):                                     # bell branch (+30 deg), flag branch (-30 deg)
+    a = math.radians(30 * sgn)
+    places += [(jx + k * S * math.cos(a), k * S * math.sin(a), 30.0 * sgn) for k in range(1, 7)]
+for n, (x, y, ang) in enumerate(places):
+    parts['domino_%02d' % (n + 1)] = domino(x, y, ang)
+
+a = math.radians(30)                                    # bell hangs from a driftwood stand
+bx, by = jx + 7.3 * S * math.cos(a), 7.3 * S * math.sin(a)
+body = cq.Workplane(obj=cq.Solid.makeCone(20, 8, 30, cq.Vector(0, 0, 5), cq.Vector(0, 0, 1)))
+body = body.cut(cq.Workplane(obj=cq.Solid.makeCone(17, 6, 26, cq.Vector(0, 0, 5), cq.Vector(0, 0, 1))))
+bell = body.union(cq.Workplane('XY').sphere(8).translate((0, 0, 35))).union(cq.Workplane('XY').circle(1.5).extrude(29).translate((0, 0, 41)))
+parts['brass_bell'] = bell.translate((bx, by, 0))
+stand = (cq.Workplane('XY').circle(4).extrude(74).translate((0, 40, 0))
+         .union(cq.Workplane('XY').circle(4).extrude(74).translate((0, -40, 0)))
+         .union(cq.Workplane('XZ').circle(4).extrude(45, both=True).translate((0, 0, 72))))
+parts['driftwood_stand'] = stand.rotate((0, 0, 0), (0, 0, 1), 30).translate((bx, by, 0))
+
+a = math.radians(-30)                                   # flag at the end of the other branch
+fx, fy = jx + 7.2 * S * math.cos(a), 7.2 * S * math.sin(a)
+parts['flagstick'] = cq.Workplane('XY').circle(1.5).extrude(120).translate((fx, fy, 0))
+parts['paper_flag'] = cq.Workplane('XY').box(40, 0.5, 25).translate((fx + 21.5, fy, 105.5))
+nx, ny = math.sin(math.radians(30)), math.cos(math.radians(30))   # beside the flag, out of its fall path
+castle = cq.Workplane('XY').box(60, 60, 30).translate((0, 0, 15))
+for dx in (-25, 25):
+    for dy in (-25, 25):
+        castle = castle.union(cq.Workplane('XY').circle(10).extrude(50).translate((dx, dy, 0)))
+parts['sandcastle'] = castle.union(cq.Workplane('XY').circle(14).extrude(60)).translate((fx - 80 * nx, fy - 80 * ny, 0))
+for name, p in parts.items():
+    cq.exporters.export(p, f'{OUT}/{name}.stl')
+
+# ---------- motion: what the parts do, from simple mechanics ----------
+def integrate(acc, th0, w0, t_end, dt=1e-4):            # theta'' = acc(theta), returns samples
+    th, w, t, out = th0, w0, 0.0, [(0.0, th0)]
+    while t < t_end:
+        w += acc(th) * dt; th += w * dt; t += dt; out.append((t, th))
+    return out
+def at(samples, t):
+    if t <= 0: return samples[0][1]
+    i = min(len(samples) - 1, int(t / 1e-4)); return samples[i][1]
+
+# coconut: released at 0.5 s, rolls without slipping down the dune sphere until it meets the first domino's top edge
+T_REL = 0.5
+roll = integrate(lambda ph: G * math.sin(ph) / (1.4 * (DUNE_R + COCO_R)), PH0, 0.0, 1.0)
+def coco_xz(ph): return DUNE_C[0] + (DUNE_R + COCO_R) * math.sin(ph), DUNE_C[1] + (DUNE_R + COCO_R) * math.cos(ph)
+edge = (-TH / 2, HT)
+t_hit = next(t for t, ph in roll if math.dist(coco_xz(ph), edge) <= COCO_R)
+PH_HIT = at(roll, t_hit)
+
+# a pushed domino falls about its front edge: theta'' = (3g / 2h) sin(theta)
+fall = integrate(lambda th: 3 * G / (2 * HT) * math.sin(th), 0.0, 6.0, 0.6)
+TH_C = math.asin((S - TH) / HT)                         # tilt at which it reaches the next domino
+t_c = next(t for t, th in fall if th >= TH_C)           # time to cross one gap
+TH_REST = math.acos(TH / S)                             # final lean of a row resting on itself
+def lean_on(psi):                                       # tilt of a domino whose top rests on the next one tilted by psi
+    lo, hi = 0.0, math.pi / 2
+    for _ in range(40):
+        th = (lo + hi) / 2
+        cx, cz = TH / 2 + HT * math.sin(th), HT * math.cos(th)                 # top front corner
+        px, pz = S + TH / 2 - TH * math.cos(psi), TH * math.sin(psi)           # next one's back bottom corner
+        d = (cx - px) * math.cos(psi) - (cz - pz) * math.sin(psi)              # signed distance to its back face
+        lo, hi = (th, hi) if d < 0 else (lo, th)
+    return lo
+
+# start times: main line from the coconut hit, both branches from the junction domino
+t0 = {i: T_REL + t_hit + i * t_c for i in range(7)}
+for b, idx in ((0, range(7, 13)), (1, range(13, 19))):
+    for k, i in enumerate(idx):
+        t0[i] = t0[6] + (k + 1) * t_c * (1.0 if b == 0 else 1.15)          # wetter sand on the flag side
+# end stops: bell branch leans on the bell (~35 deg), flag branch lands on the fallen stick (~87 deg)
+STOP = {12: math.radians(35), 18: math.radians(86.5)}
+nxt = {i: i + 1 for i in range(6)}; nxt[6] = 7
+nxt.update({i: i + 1 for i in range(7, 12)}); nxt.update({i: i + 1 for i in range(13, 18)})
+def theta(i, t):
+    u = t - t0[i]
+    if u <= 0: return 0.0
+    th = min(at(fall, u), STOP.get(i, math.pi / 2))
+    return min(th, lean_on(theta(nxt[i], t))) if i in nxt else th   # once it reaches the next one it leans on it
+
+T_BELL = t0[12] + next(t for t, th in fall if th >= math.asin(27 / HT))      # top meets the bell dome
+T_FLAG = t0[18] + next(t for t, th in fall if th >= math.asin(30.5 / HT))    # top meets the stick
+def bell_angle(t):                                       # struck pendulum, swings away and settles back
+    u = t - T_BELL
+    return 0.0 if u < 0 else math.radians(28) * math.exp(-2.2 * u) * abs(math.sin(math.sqrt(G / 60.0) * u))   # bounces off the leaning domino
+stick = integrate(lambda b: 3 * G / (2 * 120) * math.sin(b), 0.0, 4.0, 1.0)
+def stick_angle(t): return min(math.pi / 2, at(stick, t - T_FLAG)) if t >= T_FLAG else 0.0
+
+def rot(axis, ang, p):                                   # 4x4 rotation about an axis through point p
+    ux, uy, uz = axis; c, s = math.cos(ang), math.sin(ang); C = 1 - c
+    R = [[c + ux * ux * C, ux * uy * C - uz * s, ux * uz * C + uy * s],
+         [uy * ux * C + uz * s, c + uy * uy * C, uy * uz * C - ux * s],
+         [uz * ux * C - uy * s, uz * uy * C + ux * s, c + uz * uz * C]]
+    t = [p[k] - sum(R[k][j] * p[j] for j in range(3)) for k in range(3)]
+    return [R[0] + [t[0]], R[1] + [t[1]], R[2] + [t[2]], [0, 0, 0, 1]]
+frames = []
+for f in range(int(FPS * DUR)):
+    t = f / FPS; M = {}
+    tr = t - T_REL                                       # coconut: roll, stop against the first domino
+    ph = PH0 if tr <= 0 else at(roll, tr) if tr < t_hit else PH_HIT + 0.012 * (1 - math.exp(-(tr - t_hit) / 0.06))
+    x, z = coco_xz(ph); spin = (DUNE_R + COCO_R) / COCO_R * (ph - PH0)
+    R = rot((0, 1, 0), spin, coco0); R[0][3] += x - coco0[0]; R[2][3] += z - coco0[2]; M['coconut'] = R
+    for n, (px_, py_, ang) in enumerate(places):         # dominoes tip about their front bottom edge
+        a = math.radians(ang); d = (math.cos(a), math.sin(a))
+        M['domino_%02d' % (n + 1)] = rot((-d[1], d[0], 0), theta(n, t), (px_ + d[0] * TH / 2, py_ + d[1] * TH / 2, 0))
+    a = math.radians(30)
+    M['brass_bell'] = rot((-math.sin(a), math.cos(a), 0), bell_angle(t), (bx, by, 72))
+    a = math.radians(-30)
+    M['flagstick'] = M['paper_flag'] = rot((-math.sin(a), math.cos(a), 0), stick_angle(t), (fx, fy, 0))
+    frames.append(M)
+json.dump({'fps': FPS, 'parts': list(parts), 'frames': frames,
+           'events': {'release': T_REL, 'coconut_hits_domino': T_REL + t_hit, 'junction': t0[6], 'bell': T_BELL, 'flag': T_FLAG}},
+          open(f'{OUT}/motion.json', 'w'))
+print(json.dumps({'release': T_REL, 'coconut_hits_domino': round(T_REL + t_hit, 3), 'junction': round(t0[6], 3), 'bell': round(T_BELL, 3), 'flag': round(T_FLAG, 3), 'gap_s': round(t_c, 4)}))

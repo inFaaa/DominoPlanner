@@ -1,0 +1,534 @@
+# harness post step: cut 1.5 s at 1.75 s and slow it to 0.5x
+#   ffmpeg -ss 1.75 -t 1.5 -i proxy.mp4 -filter:v setpts=2.0*PTS proxy_slowmo.mp4
+
+import bpy, sys, os, math, random
+from bisect import bisect_left
+from mathutils import Vector
+random.seed(0)
+argv = sys.argv
+if '--' in argv:
+    rest = argv[argv.index('--')+1:]
+    OUT = rest[0] if rest else '/tmp/out'
+else:
+    OUT = argv[1] if len(argv) > 1 else '/tmp/out'
+os.makedirs(OUT, exist_ok=True)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+vl = bpy.context.view_layer
+scene.frame_start = 1
+scene.frame_end = 120
+scene.render.fps = 24
+scene.render.engine = 'BLENDER_EEVEE'
+scene.render.resolution_x = 832
+scene.render.resolution_y = 448
+scene.render.resolution_percentage = 100
+scene.render.image_settings.file_format = 'PNG'
+try:
+    scene.eevee.taa_render_samples = 16
+except Exception:
+    pass
+
+def si(node, name, val):
+    if name in node.inputs:
+        try:
+            node.inputs[name].default_value = val
+        except Exception:
+            pass
+
+def new_mat(name, color, rough=0.5):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes.get('Principled BSDF')
+    if bsdf is None:
+        bsdf = nt.nodes.new('ShaderNodeBsdfPrincipled')
+        outn = nt.nodes.get('Material Output') or nt.nodes.new('ShaderNodeOutputMaterial')
+        nt.links.new(bsdf.outputs['BSDF'], outn.inputs['Surface'])
+    si(bsdf, 'Base Color', (color[0], color[1], color[2], 1.0))
+    si(bsdf, 'Roughness', rough)
+    return m, bsdf, nt
+
+def ramp_mat(name, tex_type, c1, c2, rough, p1, p2, scale):
+    m, bsdf, nt = new_mat(name, c1, rough)
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    tex = nt.nodes.new(tex_type)
+    si(tex, 'Scale', scale)
+    si(tex, 'Detail', 8.0)
+    si(tex, 'Distortion', 5.0)
+    nt.links.new(tc.outputs['Object'], tex.inputs['Vector'])
+    ramp = nt.nodes.new('ShaderNodeValToRGB')
+    el = ramp.color_ramp.elements
+    el[0].position = p1
+    el[0].color = (c1[0], c1[1], c1[2], 1)
+    el[1].position = p2
+    el[1].color = (c2[0], c2[1], c2[2], 1)
+    fac = tex.outputs['Fac'] if 'Fac' in tex.outputs else tex.outputs[0]
+    nt.links.new(fac, ramp.inputs['Fac'])
+    nt.links.new(ramp.outputs['Color'], bsdf.inputs['Base Color'])
+    return m
+
+mat_counter = ramp_mat('MarbleCounter', 'ShaderNodeTexNoise', (0.93, 0.93, 0.91), (0.55, 0.56, 0.6), 0.15, 0.5, 0.62, 1.2)
+mat_wood = ramp_mat('Wood', 'ShaderNodeTexWave', (0.62, 0.40, 0.2), (0.38, 0.22, 0.1), 0.5, 0.3, 0.8, 2.0)
+mat_spoon = ramp_mat('SpoonWood', 'ShaderNodeTexWave', (0.75, 0.55, 0.32), (0.55, 0.36, 0.18), 0.45, 0.3, 0.8, 3.0)
+mat_dom, _, _ = new_mat('Cream', (0.93, 0.87, 0.72), 0.3)
+mat_cup, _, _ = new_mat('CupWhite', (0.95, 0.95, 0.95), 0.12)
+mat_sugar, sb, _ = new_mat('Sugar', (0.98, 0.98, 0.96), 0.9)
+si(sb, 'Emission Color', (1.0, 1.0, 0.98, 1.0))
+si(sb, 'Emission', (1.0, 1.0, 0.98, 1.0))
+si(sb, 'Emission Strength', 0.4)
+mat_wall, _, _ = new_mat('Wall', (0.85, 0.82, 0.76), 0.7)
+mat_glass, gb, _ = new_mat('Glass', (0.75, 0.9, 1.0), 0.03)
+si(gb, 'Transmission Weight', 1.0)
+si(gb, 'Transmission', 1.0)
+si(gb, 'IOR', 1.5)
+
+def mesh_obj(name, verts, faces, mat, smooth=False):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    if smooth:
+        for p in me.polygons:
+            p.use_smooth = True
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(ob)
+    return ob
+
+def box_data(cx, cy, cz, sx, sy, sz, off=0):
+    hx, hy, hz = sx/2, sy/2, sz/2
+    v = [(cx-hx, cy-hy, cz-hz), (cx+hx, cy-hy, cz-hz), (cx+hx, cy+hy, cz-hz), (cx-hx, cy+hy, cz-hz),
+         (cx-hx, cy-hy, cz+hz), (cx+hx, cy-hy, cz+hz), (cx+hx, cy+hy, cz+hz), (cx-hx, cy+hy, cz+hz)]
+    f = [(0,3,2,1), (4,5,6,7), (0,1,5,4), (1,2,6,5), (2,3,7,6), (3,0,4,7)]
+    f = [tuple(i+off for i in q) for q in f]
+    return v, f
+
+# ---------------- Static scenery ----------------
+v, f = box_data(4.0, 0.0, -0.25, 22.0, 10.0, 0.5)
+counter = mesh_obj('Counter', v, f, mat_counter)
+v, f = box_data(4.0, 5.2, 4.0, 22.0, 0.3, 8.0)
+wall = mesh_obj('Backsplash', v, f, mat_wall)
+
+# Curved wooden track
+x0, xb, xe = -4.9, -1.6, -0.7
+L = xb - x0
+H = 2.4
+def floor_z(x):
+    if x < xb:
+        u = (x - x0) / L
+        return 0.8 + H * (1 - u) ** 2
+    return 0.8
+def floor_dz(x):
+    if x < xb:
+        u = (x - x0) / L
+        return -2.0 * H * (1 - u) / L
+    return 0.0
+xs_list = [x0 + L * i / 40.0 for i in range(41)] + [xb + (xe - xb) * i / 4.0 for i in range(1, 5)]
+verts = []
+faces = []
+for x in xs_list:
+    fz = floor_z(x)
+    w = fz + 0.3
+    for (y, z) in [(-0.7, 0.001), (-0.7, w), (-0.55, w), (-0.55, fz), (0.55, fz), (0.55, w), (0.7, w), (0.7, 0.001)]:
+        verts.append((x, y, z))
+ns = len(xs_list)
+for i in range(ns - 1):
+    for k in range(8):
+        k2 = (k + 1) % 8
+        faces.append((i*8+k, i*8+k2, (i+1)*8+k2, (i+1)*8+k))
+faces.append(tuple(range(7, -1, -1)))
+faces.append(tuple((ns-1)*8 + k for k in range(8)))
+track = mesh_obj('Track', verts, faces, mat_wood)
+
+# ---------------- Constants ----------------
+FPS = 24.0
+G = 9.81
+R_M = 0.45
+H_D = 1.6
+T_D = 0.28
+S_D = 0.9
+N_D = 8
+X1 = xe + T_D / 2 + 0.02
+DOM_X = [X1 + S_D * i for i in range(N_D)]
+PIV_X = [x + T_D / 2 for x in DOM_X]
+IM = (H_D ** 2 + T_D ** 2) / 3.0
+DZC = math.sqrt((H_D / 2) ** 2 + (T_D / 2) ** 2) - H_D / 2
+T_IMP = 1.2
+XC = X1 - T_D / 2 - R_M
+Z_FLAT = 0.8 + R_M
+
+PSI0 = math.radians(20.0)
+PSIE = -math.radians(20.0)
+PZ = 0.61
+SP_HALF = 1.6
+SP_N = 0.06
+TSP = 0.42
+tip_z = PZ + SP_HALF * math.sin(PSI0) + SP_N * math.cos(PSI0)
+tip_dx = math.sqrt(1.5 ** 2 - tip_z ** 2)
+PX = PIV_X[-1] + tip_dx + SP_HALF * math.cos(PSI0) - SP_N * math.sin(PSI0)
+
+def sp_world(u, n, psi):
+    return (PX + u * math.cos(psi) + n * math.sin(psi), PZ - u * math.sin(psi) + n * math.cos(psi))
+
+# ---------------- Marble rolling down the track ----------------
+def mcenter(xs):
+    fz = floor_z(xs)
+    d = floor_dz(xs)
+    nrm = math.sqrt(1 + d * d)
+    return (xs - R_M * d / nrm, fz + R_M / nrm)
+
+mx = -4.2
+c0 = mcenter(mx)
+zc0 = c0[1]
+v0 = 0.25
+tab = [(0.0, 0.0, c0[0], c0[1])]
+xs = mx
+tsim = 0.0
+ssum = 0.0
+prev = c0
+vprev = v0
+while True:
+    xs += 0.002
+    c = mcenter(xs)
+    done = False
+    if c[0] >= XC:
+        c = (XC, Z_FLAT)
+        done = True
+    vv = math.sqrt(max(1e-6, v0 * v0 + (10.0 / 7.0) * G * (zc0 - c[1])))
+    ds = math.hypot(c[0] - prev[0], c[1] - prev[1])
+    tsim += ds / (0.5 * (vv + vprev))
+    ssum += ds
+    tab.append((tsim, ssum, c[0], c[1]))
+    prev = c
+    vprev = vv
+    if done:
+        break
+KS = T_IMP / tsim
+mt = [e[0] * KS for e in tab]
+V_M = vprev / KS
+S_END = ssum
+VB = 0.45
+DB = 0.2
+AB = VB * VB / (2 * DB)
+
+def marble_at(t):
+    if t <= T_IMP:
+        j = bisect_left(mt, t)
+        if j <= 0:
+            e = tab[0]
+            return e[2], e[3], e[1]
+        if j >= len(tab):
+            e = tab[-1]
+            return e[2], e[3], e[1]
+        a = tab[j-1]
+        b = tab[j]
+        ta, tb = mt[j-1], mt[j]
+        w = (t - ta) / (tb - ta) if tb > ta else 0.0
+        return a[2] + (b[2]-a[2])*w, a[3] + (b[3]-a[3])*w, a[1] + (b[1]-a[1])*w
+    tau = min(t - T_IMP, VB / AB)
+    d = VB * tau - 0.5 * AB * tau * tau
+    return XC - d, Z_FLAT, S_END - d
+
+W1_BASE = 1.3 * 0.35 * V_M * 0.45 / (IM + 0.35 * 0.45 ** 2) * (Z_FLAT / 0.45)
+
+# ---------------- Domino cascade + spoon ----------------
+def seg_min_angle(P, A, B):
+    ax, az = A[0] - P[0], A[1] - P[1]
+    bx, bz = B[0] - P[0], B[1] - P[1]
+    dx, dz = bx - ax, bz - az
+    a = dx * dx + dz * dz
+    b = 2 * (ax * dx + az * dz)
+    c = ax * ax + az * az - H_D * H_D
+    if a < 1e-12:
+        ws = [0.0] if c <= 0 else []
+    else:
+        disc = b * b - 4 * a * c
+        if disc < 0:
+            return None
+        sq = math.sqrt(disc)
+        lo = max(0.0, (-b - sq) / (2 * a))
+        hi = min(1.0, (-b + sq) / (2 * a))
+        if lo > hi:
+            return None
+        ws = [lo, hi]
+    best = None
+    for w in ws:
+        qx = ax + w * dx
+        qz = az + w * dz
+        if qx <= 1e-9:
+            continue
+        ang = math.atan2(qx, qz)
+        best = ang if best is None else min(best, ang)
+    return best
+
+def domino_limit(i, phj):
+    P = (PIV_X[i], 0.0)
+    pj = PIV_X[i+1]
+    eu = (math.sin(phj), math.cos(phj))
+    ef = (math.cos(phj), -math.sin(phj))
+    B0 = (pj - T_D * ef[0], -T_D * ef[1])
+    B1 = (B0[0] + H_D * eu[0], B0[1] + H_D * eu[1])
+    F1 = (pj + H_D * eu[0], H_D * eu[1])
+    lim = math.pi / 2
+    for (A, B) in ((B0, B1), (F1, B1)):
+        r = seg_min_angle(P, A, B)
+        if r is not None:
+            lim = min(lim, r)
+    return lim
+
+def spoon_limit(psi):
+    P = (PIV_X[-1], 0.0)
+    A = sp_world(-SP_HALF, -SP_N, psi)
+    B = sp_world(-SP_HALF, SP_N, psi)
+    C = sp_world(0.9, SP_N, psi)
+    lim = math.pi / 2
+    for (a, b) in ((A, B), (B, C)):
+        r = seg_min_angle(P, a, b)
+        if r is not None:
+            lim = min(lim, r)
+    return lim
+
+def spoon_psi(t, ts):
+    if ts is None or t < ts:
+        return PSI0
+    tau = t - ts
+    if tau < TSP:
+        return PSIE + (PSI0 - PSIE) * (1 - tau / TSP) ** 2
+    return PSIE
+
+DT = 1.0 / 480.0
+K_IMP = int(round(T_IMP / DT))
+K_MAX = 119 * 20
+
+def run(gd, rec=None):
+    phi = [0.0] * N_D
+    om = [0.0] * N_D
+    act = [False] * N_D
+    thr = math.sqrt(2 * gd * DZC / IM)
+    act[0] = True
+    om[0] = max(W1_BASE, 1.6 * thr)
+    ts = None
+    k = K_IMP
+    while k <= K_MAX:
+        t = k * DT
+        psi = spoon_psi(t, ts)
+        for i in range(N_D - 1, -1, -1):
+            if not act[i]:
+                continue
+            alpha = gd / IM * ((H_D / 2) * math.sin(phi[i]) - (T_D / 2) * math.cos(phi[i]))
+            om[i] += alpha * DT
+            pf = phi[i] + om[i] * DT
+            if pf < 0:
+                pf = 0.0
+                om[i] = 0.0
+            lim = domino_limit(i, phi[i+1]) if i < N_D - 1 else spoon_limit(psi)
+            lim = min(lim, math.pi / 2)
+            if pf > lim:
+                if i < N_D - 1 and not act[i+1]:
+                    act[i+1] = True
+                    om[i+1] = max(0.7 * om[i], 1.3 * thr)
+                if i == N_D - 1 and ts is None:
+                    ts = t
+                om[i] = min(om[i], max(0.0, (lim - phi[i]) / DT))
+                pf = max(phi[i], lim) if lim >= phi[i] else lim
+            phi[i] = pf
+        if rec is not None and k % 20 == 0:
+            rec[k // 20 + 1] = list(phi)
+        if rec is None and ts is not None:
+            return ts
+        k += 1
+    return ts if ts is not None else 1e9
+
+T_SPOON = 3.2
+lo, hi = 2.0, 800.0
+for _ in range(32):
+    mid = 0.5 * (lo + hi)
+    if run(mid) > T_SPOON:
+        lo = mid
+    else:
+        hi = mid
+GD = 0.5 * (lo + hi)
+rec = {}
+TS = run(GD, rec)
+if TS is None or TS > 4.5:
+    TS = T_SPOON
+print('[sim] domino gravity', GD, 'spoon contact', TS, 'marble impact speed', V_M)
+
+# ---------------- Sugar cube ballistic launch ----------------
+CUBE_S = 0.42                       # larger, clearly visible sugar cube
+CUP_FLOOR = 0.08
+T_LAND = 4.25
+Z_LAND = CUP_FLOOR + CUBE_S / 2
+CX0, CZ0 = sp_world(1.2, SP_N + CUBE_S / 2 + 0.005, PSI0)   # resting in the lower bowl
+T_F = max(0.6, T_LAND - TS)
+V_L = (Z_LAND - CZ0 + 0.5 * G * T_F * T_F) / (math.cos(PSI0) * T_F)
+VX = V_L * math.sin(PSI0)
+VZ = V_L * math.cos(PSI0)
+CUP_X = CX0 + VX * T_F              # cup centred on the landing point
+HOP_V = 0.7
+HOP_T = 2 * HOP_V / G
+print('[sim] cube launch v', V_L, 'flight', T_F, 'cup x', CUP_X, 'apex', CZ0 + VZ * VZ / (2 * G))
+
+def cube_at(t):
+    if t < TS:
+        return CX0, CZ0, PSI0
+    tau = t - TS
+    if tau < T_F:
+        return CX0 + VX * tau, CZ0 + VZ * tau - 0.5 * G * tau * tau, PSI0 + (-math.pi - PSI0) * tau / T_F
+    tau2 = t - (TS + T_F)
+    if tau2 < HOP_T:
+        return CUP_X + 0.03 * tau2 / HOP_T, Z_LAND + HOP_V * tau2 - 0.5 * G * tau2 * tau2, -math.pi
+    return CUP_X + 0.03, Z_LAND, -math.pi
+
+# ---------------- Moving objects ----------------
+bpy.ops.mesh.primitive_uv_sphere_add(radius=R_M, segments=32, ring_count=16, location=(c0[0], 0.0, c0[1]))
+marble = bpy.context.active_object
+marble.name = 'GlassMarble'
+for p in marble.data.polygons:
+    p.use_smooth = True
+marble.data.materials.append(mat_glass)
+
+dominoes = []
+for i in range(N_D):
+    v, f = box_data(0, 0, 0, T_D, 0.8, H_D)
+    d = mesh_obj('Domino_%d' % (i+1), v, f, mat_dom)
+    d.location = (DOM_X[i], 0.0, H_D / 2)
+    dominoes.append(d)
+
+# Spoon: origin at its midpoint hinge
+sv, sf = box_data(-0.35, 0, 0, 2.5, 0.2, 2 * SP_N)
+bc = 1.2
+seg = 32
+base = len(sv)
+for s in range(seg):
+    a = 2 * math.pi * s / seg
+    sv.append((bc + 0.4*math.cos(a), 0.32*math.sin(a), -SP_N))
+for s in range(seg):
+    a = 2 * math.pi * s / seg
+    sv.append((bc + 0.4*math.cos(a), 0.32*math.sin(a), SP_N))
+sf.append(tuple(base + s for s in range(seg-1, -1, -1)))
+sf.append(tuple(base + seg + s for s in range(seg)))
+for s in range(seg):
+    s2 = (s + 1) % seg
+    sf.append((base+s, base+s2, base+seg+s2, base+seg+s))
+spoon = mesh_obj('WoodenSpoon', sv, sf, mat_spoon)
+spoon.location = (PX, 0.0, PZ)
+spoon.rotation_euler = (0.0, PSI0, 0.0)
+
+# Fulcrum (static pivot)
+az = PZ - SP_N - 0.005
+fv = [(PX-0.35, -0.25, 0.0), (PX+0.35, -0.25, 0.0), (PX, -0.25, az),
+      (PX-0.35, 0.25, 0.0), (PX+0.35, 0.25, 0.0), (PX, 0.25, az)]
+ff = [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]
+fulcrum = mesh_obj('Fulcrum', fv, ff, mat_wood)
+
+# Sugar cube
+v, f = box_data(0, 0, 0, CUBE_S, CUBE_S, CUBE_S)
+cube = mesh_obj('SugarCube', v, f, mat_sugar)
+cube.location = (CX0, 0.0, CZ0)
+cube.rotation_euler = (0.0, PSI0, 0.0)
+
+# Espresso cup
+prof = [(0.0, CUP_FLOOR), (0.6, CUP_FLOOR), (0.6, 0.7), (0.7, 0.7), (0.7, 0.04), (0.66, 0.0), (0.0, 0.0)]
+segc = 48
+cv = []
+cf = []
+idx = []
+for (r, z) in prof:
+    if r == 0.0:
+        idx.append([len(cv)])
+        cv.append((0.0, 0.0, z))
+    else:
+        ring = []
+        for s in range(segc):
+            a = 2*math.pi*s/segc
+            ring.append(len(cv))
+            cv.append((r*math.cos(a), r*math.sin(a), z))
+        idx.append(ring)
+for i in range(len(idx)-1):
+    A, B = idx[i], idx[i+1]
+    for s in range(segc):
+        s2 = (s+1) % segc
+        if len(A) == 1:
+            cf.append((A[0], B[s], B[s2]))
+        elif len(B) == 1:
+            cf.append((A[s], B[0], A[s2]))
+        else:
+            cf.append((A[s], B[s], B[s2], A[s2]))
+cup = mesh_obj('EspressoCup', cv, cf, mat_cup, smooth=True)
+cup.location = (CUP_X, 0.0, 0.0)
+bpy.ops.mesh.primitive_torus_add(major_radius=0.2, minor_radius=0.05, location=(CUP_X+0.82, 0.0, 0.4), rotation=(math.pi/2, 0.0, 0.0))
+handle = bpy.context.active_object
+handle.name = 'CupHandle'
+handle.data.materials.append(mat_cup)
+for p in handle.data.polygons:
+    p.use_smooth = True
+
+# World
+world = bpy.data.worlds.new('World')
+scene.world = world
+world.use_nodes = True
+wn = world.node_tree
+for n in list(wn.nodes):
+    wn.nodes.remove(n)
+bg = wn.nodes.new('ShaderNodeBackground')
+bg.inputs['Color'].default_value = (0.85, 0.82, 0.75, 1.0)
+bg.inputs['Strength'].default_value = 0.6
+wo = wn.nodes.new('ShaderNodeOutputWorld')
+wn.links.new(bg.outputs['Background'], wo.inputs['Surface'])
+
+# Lights
+sun_d = bpy.data.lights.new('Sun', 'SUN')
+sun_d.energy = 3.5
+sun_d.color = (1.0, 0.95, 0.85)
+try:
+    sun_d.angle = math.radians(4)
+except Exception:
+    pass
+sun = bpy.data.objects.new('Sun', sun_d)
+scene.collection.objects.link(sun)
+sun.rotation_euler = (math.radians(45), math.radians(10), math.radians(-40))
+
+target = Vector((4.5, 0.5, 0.3))
+fill_d = bpy.data.lights.new('Fill', 'AREA')
+fill_d.energy = 900
+fill_d.size = 8.0
+fill = bpy.data.objects.new('Fill', fill_d)
+scene.collection.objects.link(fill)
+fill.location = (2.0, -11.0, 10.0)
+fill.rotation_euler = (target - fill.location).to_track_quat('-Z', 'Y').to_euler()
+
+# Camera (locked)
+cam_d = bpy.data.cameras.new('Camera')
+cam_d.lens = 26
+cam = bpy.data.objects.new('Camera', cam_d)
+scene.collection.objects.link(cam)
+cam.location = (-1.0, -12.0, 12.0)
+cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
+scene.camera = cam
+
+def apply_frame(fr):
+    t = (fr - 1) / FPS
+    mxp, mzp, ms = marble_at(t)
+    marble.location = (mxp, 0.0, mzp)
+    marble.rotation_euler = (0.0, ms / R_M, 0.0)
+    phis = rec.get(fr, [0.0] * N_D)
+    for i, d in enumerate(dominoes):
+        ph = phis[i]
+        cx = PIV_X[i] - (T_D / 2) * math.cos(ph) + (H_D / 2) * math.sin(ph)
+        cz = (T_D / 2) * math.sin(ph) + (H_D / 2) * math.cos(ph)
+        d.location = (cx, 0.0, cz)
+        d.rotation_euler = (0.0, ph, 0.0)
+    spoon.rotation_euler = (0.0, spoon_psi(t, TS), 0.0)
+    qx, qz, qr = cube_at(t)
+    cube.location = (qx, 0.0, qz)
+    cube.rotation_euler = (0.0, qr, 0.0)
+
+for fr in range(1, 121):
+    scene.frame_set(fr)
+    apply_frame(fr)
+    vl.update()
+    scene.render.filepath = os.path.join(OUT, 'frame_%04d.png' % fr)
+    bpy.ops.render.render(write_still=True)
+
+print('OK')

@@ -1,0 +1,457 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #1d1a17;
+      }
+      #stage {
+        position: relative;
+        width: 832px;
+        height: 448px;
+        overflow: hidden;
+        background: linear-gradient(#6e5c49, #4b3e32);
+      }
+      #wall {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 832px;
+        height: 400px;
+        background-image: radial-gradient(
+          circle,
+          rgba(0, 0, 0, 0.28) 1.6px,
+          transparent 2px
+        );
+        background-size: 18px 18px;
+        opacity: 0.8;
+      }
+      #bench {
+        position: absolute;
+        left: 0;
+        top: 400px;
+        width: 832px;
+        height: 48px;
+        background: linear-gradient(#b07a43, #7c5129 60%, #5e3d1f);
+      }
+      #benchEdge {
+        position: absolute;
+        left: 0;
+        top: 400px;
+        width: 832px;
+        height: 3px;
+        background: #d39a5c;
+      }
+      svg {
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div id="wall"></div>
+      <div id="bench"></div>
+      <div id="benchEdge"></div>
+      <svg id="s" width="832" height="448" viewBox="0 0 832 448">
+        <defs>
+          <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#d9a066" />
+            <stop offset="1" stop-color="#9c6532" />
+          </linearGradient>
+          <linearGradient id="wood2" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#c98f55" />
+            <stop offset="1" stop-color="#8a5629" />
+          </linearGradient>
+          <linearGradient id="tin" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#8d949b" />
+            <stop offset="0.35" stop-color="#e4e9ee" />
+            <stop offset="1" stop-color="#737a82" />
+          </linearGradient>
+          <radialGradient id="steel" cx="0.35" cy="0.35" r="0.7">
+            <stop offset="0" stop-color="#ffffff" />
+            <stop offset="0.4" stop-color="#b9c0c8" />
+            <stop offset="1" stop-color="#4d545c" />
+          </radialGradient>
+          <radialGradient id="glass" cx="0.4" cy="0.4" r="0.7">
+            <stop offset="0" stop-color="rgba(230,250,255,0.75)" />
+            <stop offset="0.7" stop-color="rgba(140,200,235,0.35)" />
+            <stop offset="1" stop-color="rgba(80,150,200,0.6)" />
+          </radialGradient>
+          <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ff4a3a" />
+            <stop offset="1" stop-color="#a8150e" />
+          </linearGradient>
+        </defs>
+        <g id="static">
+          <rect x="507" y="188" width="4" height="130" fill="#3d2a18" />
+          <rect x="529" y="188" width="4" height="130" fill="#3d2a18" />
+          <rect x="36" y="124" width="8" height="276" fill="#8a5a2e" stroke="#5a3a1a" />
+          <rect
+            x="126"
+            y="190"
+            width="8"
+            height="210"
+            fill="#8a5a2e"
+            stroke="#5a3a1a"
+          />
+          <polygon
+            points="20,110 160,212 160,220 20,118"
+            fill="url(#wood)"
+            stroke="#5a3a1a"
+          />
+          <rect x="12" y="96" width="8" height="24" fill="#8a5a2e" stroke="#5a3a1a" />
+          <rect x="326" y="146" width="10" height="60" fill="#4a3828" />
+          <polygon points="330,150 330,200 300,160" fill="#5b4430" />
+          <rect x="246" y="178" width="10" height="40" fill="#4a3828" />
+          <polygon points="250,182 250,214 226,190" fill="#5b4430" />
+          <polygon
+            points="345,140 212,192 212,200 345,148"
+            fill="url(#wood)"
+            stroke="#5a3a1a"
+          />
+          <rect x="345" y="124" width="8" height="24" fill="#8a5a2e" stroke="#5a3a1a" />
+          <polygon
+            points="340,232 360,232 380,400 320,400"
+            fill="url(#wood2)"
+            stroke="#5a3a1a"
+          />
+          <polygon
+            points="405,275 440,275 690,400 405,400"
+            fill="url(#wood2)"
+            stroke="#5a3a1a"
+          />
+          <polygon
+            points="405,275 440,275 690,400 682,400 438,279 405,279"
+            fill="#e0ab70"
+          />
+        </g>
+        <g id="bucketBack">
+          <polygon points="-28,30 28,30 22,60 -22,60" fill="#3b4046" />
+          <ellipse cx="0" cy="30" rx="28" ry="5" fill="#24282c" />
+        </g>
+        <g id="steelBall">
+          <circle r="9" fill="url(#steel)" stroke="#3a3f45" stroke-width="0.8" />
+        </g>
+        <g id="marble">
+          <circle
+            r="13"
+            fill="url(#glass)"
+            stroke="rgba(255,255,255,0.8)"
+            stroke-width="1"
+          />
+          <path
+            d="M-7,4 Q0,-8 7,3"
+            stroke="rgba(40,160,120,0.8)"
+            stroke-width="2"
+            fill="none"
+          />
+          <ellipse cx="-4" cy="-5" rx="3.5" ry="2" fill="rgba(255,255,255,0.9)" />
+        </g>
+        <g id="bucketFront">
+          <line x1="0" y1="0" x2="0" y2="12" stroke="#333" stroke-width="2" />
+          <path d="M-28,30 Q0,-6 28,30" stroke="#555" stroke-width="2" fill="none" />
+          <polygon
+            points="-28,30 28,30 22,60 -22,60"
+            fill="url(#tin)"
+            opacity="0.55"
+            stroke="#5d646b"
+          />
+          <ellipse
+            cx="0"
+            cy="30"
+            rx="28"
+            ry="5"
+            fill="none"
+            stroke="#c9d0d6"
+            stroke-width="2"
+          />
+          <line x1="-25" y1="44" x2="25" y2="44" stroke="rgba(90,95,100,0.6)" />
+        </g>
+        <g id="gate">
+          <line id="link" x1="0" y1="0" x2="0" y2="0" stroke="#333" stroke-width="3" />
+          <rect
+            id="gateRect"
+            x="514"
+            y="234"
+            width="12"
+            height="81"
+            fill="url(#wood)"
+            stroke="#5a3a1a"
+          />
+        </g>
+        <g id="lever">
+          <rect
+            x="-182"
+            y="-5"
+            width="364"
+            height="10"
+            rx="2"
+            fill="url(#wood)"
+            stroke="#5a3a1a"
+          />
+          <circle cx="-170" cy="0" r="3" fill="#333" />
+          <circle cx="170" cy="0" r="3" fill="#333" />
+          <circle cx="0" cy="0" r="6" fill="#777" stroke="#222" />
+        </g>
+        <g id="car">
+          <rect
+            x="-22"
+            y="-20"
+            width="44"
+            height="14"
+            rx="4"
+            fill="url(#red)"
+            stroke="#6d0b06"
+          />
+          <polygon
+            points="-12,-20 -8,-30 8,-30 14,-20"
+            fill="#d8251a"
+            stroke="#6d0b06"
+          />
+          <polygon points="-9,-21 -6,-28 0,-28 0,-21" fill="#bfe3f5" />
+          <polygon points="2,-21 2,-28 7,-28 11,-21" fill="#bfe3f5" />
+          <rect x="18" y="-17" width="4" height="3" fill="#ffe680" />
+          <g id="w1" transform="translate(-13,-5)">
+            <circle r="5" fill="#222" />
+            <line x1="-4" y1="0" x2="4" y2="0" stroke="#aaa" />
+            <line x1="0" y1="-4" x2="0" y2="4" stroke="#aaa" />
+          </g>
+          <g id="w2" transform="translate(13,-5)">
+            <circle r="5" fill="#222" />
+            <line x1="-4" y1="0" x2="4" y2="0" stroke="#aaa" />
+            <line x1="0" y1="-4" x2="0" y2="4" stroke="#aaa" />
+          </g>
+        </g>
+        <g id="blocks"></g>
+      </svg>
+    </div>
+    <script>
+      (function () {
+        var PX = 350,
+          PY = 230,
+          HL = 170,
+          D2R = Math.PI / 180;
+        var SLA = Math.atan(0.5),
+          SLD = SLA / D2R;
+        function $(i) {
+          return document.getElementById(i);
+        }
+        function cl(v, a, b) {
+          return Math.max(a, Math.min(b, v));
+        }
+        function lever(t) {
+          var th = 0;
+          if (t > 1.25) {
+            var d = t - 1.25;
+            th +=
+              1.0 * (1 - Math.exp(-d * 6)) + 0.7 * Math.exp(-d * 4) * Math.sin(d * 22);
+          }
+          if (t > 2.05) {
+            var u = cl((t - 2.05) / 0.7, 0, 1);
+            var e = u * u * (3 - 2 * u);
+            th += 14 * e;
+            if (t > 2.75) {
+              var d2 = t - 2.75;
+              th += -0.6 * Math.exp(-d2 * 5) * Math.sin(d2 * 25);
+            }
+          }
+          return th;
+        }
+        function ends(th) {
+          var r = th * D2R;
+          return {
+            L: { x: PX - HL * Math.cos(r), y: PY + HL * Math.sin(r) },
+            R: { x: PX + HL * Math.cos(r), y: PY - HL * Math.sin(r) },
+          };
+        }
+        var balls = [
+          {
+            id: "steelBall",
+            p0: [20, 110],
+            p1: [160, 212],
+            r: 9,
+            t0: 0.1,
+            te: 1.0,
+            tl: 1.25,
+            ox: -12,
+          },
+          {
+            id: "marble",
+            p0: [345, 140],
+            p1: [212, 192],
+            r: 13,
+            t0: 0.15,
+            te: 1.78,
+            tl: 2.03,
+            ox: 10,
+          },
+        ];
+        balls.forEach(function (b) {
+          var dx = b.p1[0] - b.p0[0],
+            dy = b.p1[1] - b.p0[1];
+          b.L = Math.sqrt(dx * dx + dy * dy);
+          b.ux = dx / b.L;
+          b.uy = dy / b.L;
+          b.nx = b.uy;
+          b.ny = -b.ux;
+          if (b.ny > 0) {
+            b.nx = -b.nx;
+            b.ny = -b.ny;
+          }
+          b.a = (2 * (b.L - b.r)) / Math.pow(b.te - b.t0, 2);
+        });
+        function ballPos(b, t) {
+          var s;
+          if (t <= b.t0) s = b.r;
+          else if (t < b.te) s = b.r + 0.5 * b.a * Math.pow(t - b.t0, 2);
+          else s = b.L;
+          var cx = b.p0[0] + b.ux * s + b.nx * b.r,
+            cy = b.p0[1] + b.uy * s + b.ny * b.r;
+          if (t < b.te) return [cx, cy];
+          if (t < b.tl) {
+            var BL = ends(lever(b.tl)).L;
+            var tx = BL.x + b.ox,
+              ty = BL.y + 57 - b.r;
+            var p = (t - b.te) / (b.tl - b.te);
+            return [cx + (tx - cx) * p, cy + (ty - cy) * (0.4 * p + 0.6 * p * p)];
+          }
+          var L = ends(lever(t)).L;
+          var d = t - b.tl;
+          var bo = -5 * Math.exp(-d * 7) * Math.abs(Math.sin(d * 20));
+          return [L.x + b.ox, L.y + 57 - b.r + bo];
+        }
+        var X0 = 492,
+          LS = (690 - X0) / Math.cos(SLA),
+          STOT = LS + 28,
+          TR = 2.75,
+          TC = 3.8,
+          A = (2 * STOT) / Math.pow(TC - TR, 2);
+        function yS(x) {
+          return x < 690 ? 275 + (x - 440) * 0.5 : 400;
+        }
+        function carAt(t) {
+          var s;
+          if (t < TR) s = 0;
+          else if (t < TC) s = 0.5 * A * Math.pow(t - TR, 2);
+          else s = STOT + 8 * (1 - Math.exp(-6 * (t - TC)));
+          var x = s < LS ? X0 + s * Math.cos(SLA) : 690 + (s - LS);
+          var ang = x < 680 ? SLD : x < 700 ? (SLD * (700 - x)) / 20 : 0;
+          return { x: x, y: yS(x), ang: ang, w: s / 5 / D2R };
+        }
+        var tg = [
+          [760, 394, 0, 4, 0],
+          [779, 394, 0, 5, 0],
+          [798, 394, 0, 8, 30],
+          [817, 394, 0, 9, -25],
+          [769, 382, 0, 10, 40],
+          [788, 382, 0, 8, -30],
+          [807, 382, 0, 10, 50],
+          [779, 370, 0, 8, -40],
+          [697, 391, -90, 14, 0],
+          [728, 364, -6, 10, -30],
+          [678, 387, -153.43, 16, 0],
+          [659, 378, -153.43, 18, 0],
+        ];
+        var cols = ["#d9a35f", "#c4874a", "#e3b878", "#b97a3f"];
+        var blocks = [];
+        function setup() {
+          var g = $("blocks");
+          g.innerHTML = "";
+          blocks = [];
+          for (var i = 0; i < 12; i++) {
+            var r = Math.floor(i / 2),
+              c = i % 2;
+            var el = document.createElementNS(g.namespaceURI, "rect");
+            el.setAttribute("x", -9);
+            el.setAttribute("y", -6);
+            el.setAttribute("width", 18);
+            el.setAttribute("height", 12);
+            el.setAttribute("fill", cols[(r + c) % 4]);
+            el.setAttribute("stroke", "#5a3a1a");
+            g.appendChild(el);
+            blocks.push({
+              el: el,
+              r: r,
+              c: c,
+              x0: 749 + 18 * c,
+              y0: 394 - 12 * r,
+              t: tg[i],
+            });
+          }
+        }
+        function blockAt(b, t) {
+          var st = TC + (b.r < 2 ? 0 : 0.04 * (b.r - 1));
+          var D = 0.35 + 0.07 * b.r;
+          if (t < st) return [b.x0, b.y0, 0];
+          var p = cl((t - st) / D, 0, 1);
+          var px = b.r < 2 ? 1 - (1 - p) * (1 - p) : p;
+          var x = b.x0 + (b.t[0] - b.x0) * px;
+          var y = b.y0 + (b.t[1] - b.y0) * p * p - b.t[3] * Math.sin(Math.PI * p);
+          var rot = b.t[2] * p + b.t[4] * Math.sin(Math.PI * p);
+          if (t > st + D) {
+            var d = t - st - D;
+            y -= 1.5 * Math.exp(-8 * d) * Math.abs(Math.sin(18 * d));
+          }
+          return [x, y, rot];
+        }
+        window.pixelcodeSetup = function (o) {
+          setup();
+        };
+        window.pixelcodeFrame = function (fi, tot) {
+          if (!blocks.length) setup();
+          var t = (fi - 1) / 24;
+          var th = lever(t);
+          var E = ends(th);
+          $("lever").setAttribute(
+            "transform",
+            "translate(" + PX + "," + PY + ") rotate(" + -th + ")",
+          );
+          var bt = "translate(" + E.L.x + "," + E.L.y + ")";
+          $("bucketBack").setAttribute("transform", bt);
+          $("bucketFront").setAttribute("transform", bt);
+          var gTop = E.R.y + 4;
+          $("gateRect").setAttribute("y", gTop);
+          $("link").setAttribute("x1", E.R.x);
+          $("link").setAttribute("y1", E.R.y);
+          $("link").setAttribute("x2", 520);
+          $("link").setAttribute("y2", gTop + 3);
+          balls.forEach(function (b) {
+            var p = ballPos(b, t);
+            var rot = 0;
+            if (t < b.te) {
+              var s = t <= b.t0 ? 0 : 0.5 * b.a * Math.pow(t - b.t0, 2);
+              rot = ((b.ux > 0 ? 1 : -1) * s) / b.r / D2R;
+            }
+            $(b.id).setAttribute(
+              "transform",
+              "translate(" + p[0] + "," + p[1] + ") rotate(" + rot + ")",
+            );
+          });
+          var c = carAt(t);
+          $("car").setAttribute(
+            "transform",
+            "translate(" + c.x + "," + c.y + ") rotate(" + c.ang + ")",
+          );
+          $("w1").setAttribute("transform", "translate(-13,-5) rotate(" + c.w + ")");
+          $("w2").setAttribute("transform", "translate(13,-5) rotate(" + c.w + ")");
+          for (var i = 0; i < blocks.length; i++) {
+            var q = blockAt(blocks[i], t);
+            blocks[i].el.setAttribute(
+              "transform",
+              "translate(" + q[0] + "," + q[1] + ") rotate(" + q[2] + ")",
+            );
+          }
+          return true;
+        };
+        setup();
+        window.pixelcodeFrame(1, 120);
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,324 @@
+# harness post step: the same scene is rendered from an orbiting camera
+
+import bpy, bmesh, math, sys, random
+from mathutils import Vector, Matrix
+
+random.seed(7)
+argv = sys.argv
+if '--' in argv:
+    rest = argv[argv.index('--') + 1:]
+    out_dir = rest[0] if rest else '/tmp'
+else:
+    out_dir = argv[1] if len(argv) > 1 else '/tmp'
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_EEVEE'
+try:
+    scene.eevee.taa_render_samples = 16
+except Exception:
+    pass
+scene.render.resolution_x = 832
+scene.render.resolution_y = 448
+scene.render.resolution_percentage = 100
+scene.render.fps = 24
+scene.frame_start = 1
+scene.frame_end = 120
+scene.render.image_settings.file_format = 'PNG'
+
+# ---------- world ----------
+world = bpy.data.worlds.new('World')
+scene.world = world
+world.use_nodes = True
+bg = world.node_tree.nodes.get('Background')
+if bg is None:
+    bg = world.node_tree.nodes.new('ShaderNodeBackground')
+    wo = world.node_tree.nodes.new('ShaderNodeOutputWorld')
+    world.node_tree.links.new(bg.outputs['Background'], wo.inputs['Surface'])
+bg.inputs['Color'].default_value = (0.95, 0.55, 0.35, 1.0)
+bg.inputs['Strength'].default_value = 0.6
+
+# ---------- helpers ----------
+def make_mat(name, color, rough=0.5, metal=0.0, bumpy=False):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes.get('Principled BSDF')
+    bsdf.inputs['Base Color'].default_value = (color[0], color[1], color[2], 1.0)
+    bsdf.inputs['Roughness'].default_value = rough
+    bsdf.inputs['Metallic'].default_value = metal
+    if bumpy:
+        noise = nt.nodes.new('ShaderNodeTexNoise')
+        noise.inputs['Scale'].default_value = 40.0
+        bump = nt.nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value = 0.15
+        nt.links.new(noise.outputs['Fac'], bump.inputs['Height'])
+        nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    return m
+
+def make_obj(name, bm, loc, rot=(0, 0, 0), mat=None, smooth=False):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    if smooth:
+        for p in me.polygons:
+            p.use_smooth = True
+    ob = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(ob)
+    ob.location = loc
+    ob.rotation_euler = rot
+    if mat is not None:
+        me.materials.append(mat)
+    return ob
+
+def box(bm, sx, sy, sz, t=(0, 0, 0)):
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(t) @ Matrix.Diagonal((sx, sy, sz, 1.0)))
+
+def cyl(bm, r1, r2, depth, t=(0, 0, 0), seg=24, rot=None):
+    m = Matrix.Translation(t)
+    if rot is not None:
+        m = m @ rot
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg, radius1=r1, radius2=r2, depth=depth, matrix=m)
+
+if scene.rigidbody_world is None:
+    bpy.ops.rigidbody.world_add()
+rbw = scene.rigidbody_world
+rbw.point_cache.frame_start = 1
+rbw.point_cache.frame_end = 120
+if hasattr(rbw, 'substeps_per_frame'):
+    rbw.substeps_per_frame = 20
+if hasattr(rbw, 'solver_iterations'):
+    rbw.solver_iterations = 20
+
+def add_rb(ob, typ, shape, mass=1.0, fric=0.5, rest=0.05, margin=0.002, ld=0.04, ad=0.1, sleep=False):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.rigidbody.object_add()
+    rb = ob.rigid_body
+    rb.type = typ
+    rb.collision_shape = shape
+    if typ == 'ACTIVE':
+        rb.mass = mass
+        rb.linear_damping = ld
+        rb.angular_damping = ad
+        if sleep:
+            try:
+                rb.use_deactivation = True
+                rb.use_start_deactivated = True
+                rb.deactivate_linear_velocity = 0.01
+                rb.deactivate_angular_velocity = 0.01
+            except Exception:
+                pass
+    rb.friction = fric
+    rb.restitution = rest
+    rb.use_margin = True
+    rb.collision_margin = margin
+    return rb
+
+# ---------- materials ----------
+m_sand = make_mat('WetSand', (0.42, 0.30, 0.20), 0.25, 0.0, True)
+m_dry = make_mat('CastleSand', (0.78, 0.64, 0.46), 0.9, 0.0, True)
+m_coco = make_mat('Coconut', (0.30, 0.17, 0.08), 0.85, 0.0, True)
+m_brass = make_mat('Brass', (0.85, 0.62, 0.25), 0.28, 1.0)
+m_drift = make_mat('Driftwood', (0.58, 0.53, 0.47), 0.85, 0.0, True)
+m_stick = make_mat('Stick', (0.85, 0.80, 0.70), 0.6)
+m_paper = make_mat('Paper', (0.92, 0.15, 0.12), 0.8)
+m_water = make_mat('Sea', (0.10, 0.22, 0.32), 0.08)
+paints = [(0.80, 0.10, 0.08), (0.10, 0.30, 0.75), (0.95, 0.75, 0.10), (0.10, 0.55, 0.25), (0.90, 0.90, 0.85), (0.60, 0.15, 0.55)]
+m_paints = [make_mat('Paint%d' % i, c, 0.45) for i, c in enumerate(paints)]
+
+# ---------- ground (mesh centered on origin so BOX collision matches visual top at z=0) ----------
+bm = bmesh.new(); box(bm, 26.0, 18.0, 0.2, (0, 0, 0))
+ground = make_obj('WetSand', bm, (2.0, -3.0, -0.1), mat=m_sand)
+add_rb(ground, 'PASSIVE', 'BOX', fric=0.9, rest=0.05, margin=0.002)
+
+bm = bmesh.new(); box(bm, 60.0, 40.0, 0.02, (0, 0, 0))
+sea = make_obj('Sea', bm, (2.0, 26.0, 0.005), mat=m_water)
+
+# ---------- dune heightfield ----------
+H = 0.30
+def prof(x):
+    if x <= -1.9:
+        v = 1.0
+        if x < -3.3:
+            v = max(0.0, 0.5 * (1 - math.cos(math.pi * (x + 4.2) / 0.9))) if x > -4.2 else 0.0
+        return v
+    if x >= -0.5:
+        return 0.0
+    return 0.5 * (1 + math.cos(math.pi * (x + 1.9) / 1.4))
+
+def taper(y):
+    a = abs(y)
+    if a < 0.7:
+        return 1.0
+    if a > 1.8:
+        return 0.0
+    return 0.5 * (1 + math.cos(math.pi * (a - 0.7) / 1.1))
+
+def dune_z(x, y):
+    return H * prof(x) * taper(y) - 0.003
+
+bm = bmesh.new()
+nx, ny = 70, 36
+x0, x1, y0, y1 = -4.2, -0.4, -1.8, 1.8
+grid = []
+for i in range(nx + 1):
+    row = []
+    x = x0 + (x1 - x0) * i / nx
+    for j in range(ny + 1):
+        y = y0 + (y1 - y0) * j / ny
+        row.append(bm.verts.new((x, y, dune_z(x, y))))
+    grid.append(row)
+for i in range(nx):
+    for j in range(ny):
+        bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+dune = make_obj('Dune', bm, (0, 0, 0), mat=m_sand, smooth=True)
+add_rb(dune, 'PASSIVE', 'MESH', fric=0.9, rest=0.05, margin=0.002)
+
+# ---------- coconut ----------
+R = 0.13
+bm = bmesh.new()
+bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=R)
+cx = -1.72
+coconut = make_obj('Coconut', bm, (cx, 0.0, dune_z(cx, 0) + R + 0.012), mat=m_coco, smooth=True)
+add_rb(coconut, 'ACTIVE', 'SPHERE', mass=0.5, fric=0.9, rest=0.02, margin=0.002, ld=0.15, ad=0.45)
+
+# ---------- dominoes ----------
+DT, DW, DH = 0.06, 0.25, 0.50
+def add_domino(name, x, y, ang, width, idx):
+    bm = bmesh.new(); box(bm, DT, width, DH)
+    ob = make_obj(name, bm, (x, y, DH / 2), (0, 0, ang), mat=m_paints[idx % len(m_paints)])
+    add_rb(ob, 'ACTIVE', 'BOX', mass=0.3, fric=0.6, rest=0.02, margin=0.0015, sleep=True)
+    return ob
+
+idx = 0
+for i in range(7):
+    w = 0.40 if i == 6 else DW
+    add_domino('Domino_C%d' % i, 0.3 * i, 0.0, 0.0, w, idx); idx += 1
+
+ends = {}
+for side, sgn in (('L', 1.0), ('R', -1.0)):
+    a = sgn * math.radians(25.0)
+    d = Vector((math.cos(a), math.sin(a), 0.0))
+    start = Vector((2.08, sgn * 0.14, 0.0))
+    last = None
+    for k in range(6):
+        p = start + d * (0.3 * k)
+        add_domino('Domino_%s%d' % (side, k), p.x, p.y, a, DW, idx); idx += 1
+        last = p
+    ends[side] = (last, d, a)
+
+# ---------- bell + driftwood stand ----------
+lastL, dL, aL = ends['L']
+pL = Vector((-math.sin(aL), math.cos(aL), 0.0))
+bell_xy = lastL + dL * 0.40
+rotStand = (math.radians(90), 0.0, aL)
+bm = bmesh.new(); cyl(bm, 0.032, 0.028, 0.80, seg=12)
+cross = make_obj('DriftBar', bm, (bell_xy.x, bell_xy.y, 0.48), rotStand, mat=m_drift, smooth=True)
+add_rb(cross, 'PASSIVE', 'CONVEX_HULL', fric=0.6, margin=0.002)
+for s in (-1, 1):
+    pp = bell_xy + pL * (0.32 * s)
+    bm = bmesh.new(); cyl(bm, 0.035, 0.03, 0.53, seg=10)
+    post = make_obj('DriftPost%d' % s, bm, (pp.x, pp.y, 0.265), mat=m_drift, smooth=True)
+    add_rb(post, 'PASSIVE', 'CONVEX_HULL', fric=0.6, margin=0.002)
+
+bm = bmesh.new()
+cyl(bm, 0.11, 0.06, 0.22, (0, 0, 0), seg=32)
+bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=0.06, matrix=Matrix.Translation((0, 0, 0.11)))
+cyl(bm, 0.008, 0.008, 0.19, (0, 0, 0.205), seg=8)
+bell = make_obj('BrassBell', bm, (bell_xy.x, bell_xy.y, 0.15), mat=m_brass, smooth=True)
+add_rb(bell, 'ACTIVE', 'CONVEX_HULL', mass=0.2, fric=0.4, rest=0.2, margin=0.0015, ld=0.01, ad=0.02)
+try:
+    bell.rigid_body.use_deactivation = False
+except Exception:
+    pass
+
+hinge = bpy.data.objects.new('BellHinge', None)
+scene.collection.objects.link(hinge)
+hinge.location = (bell_xy.x, bell_xy.y, 0.45)
+hinge.rotation_euler = rotStand
+for o in bpy.context.view_layer.objects:
+    o.select_set(False)
+hinge.select_set(True)
+bpy.context.view_layer.objects.active = hinge
+bpy.ops.rigidbody.constraint_add()
+rbc = hinge.rigid_body_constraint
+rbc.type = 'HINGE'
+rbc.object1 = cross
+rbc.object2 = bell
+rbc.disable_collisions = True
+
+# ---------- flagstick + sandcastle ----------
+lastR, dR, aR = ends['R']
+stick_xy = lastR + dR * 0.40
+bm = bmesh.new()
+cyl(bm, 0.024, 0.020, 0.80, (0, 0, 0.15), seg=16)
+stick = make_obj('Flagstick', bm, (stick_xy.x, stick_xy.y, 0.25), (0, 0, aR), mat=m_stick)
+bm = bmesh.new()
+box(bm, 0.006, 0.28, 0.18, (0, 0.162, 0.44))
+flagme = make_obj('PaperFlagTmp', bm, (0, 0, 0), mat=m_paper)
+for o in bpy.context.view_layer.objects:
+    o.select_set(False)
+flagme.location = stick.location
+flagme.rotation_euler = stick.rotation_euler
+stick.select_set(True); flagme.select_set(True)
+bpy.context.view_layer.objects.active = stick
+bpy.ops.object.join()
+stick = bpy.context.view_layer.objects.active
+stick.name = 'FlagstickWithPaperFlag'
+add_rb(stick, 'ACTIVE', 'CONVEX_HULL', mass=0.08, fric=0.9, rest=0.02, margin=0.001, ld=0.05, ad=0.1, sleep=True)
+
+castle_xy = stick_xy + Vector((-0.423, -0.906, 0)) * 0.5
+bm = bmesh.new()
+cyl(bm, 0.24, 0.22, 0.14, (0, 0, 0.07), seg=32)
+cyl(bm, 0.11, 0.10, 0.20, (0, 0, 0.24), seg=24)
+cyl(bm, 0.11, 0.0, 0.10, (0, 0, 0.39), seg=24)
+for k in range(4):
+    ang = k * math.pi / 2 + math.pi / 4
+    tx, ty = 0.17 * math.cos(ang), 0.17 * math.sin(ang)
+    cyl(bm, 0.055, 0.05, 0.24, (tx, ty, 0.12), seg=16)
+    cyl(bm, 0.06, 0.0, 0.08, (tx, ty, 0.28), seg=16)
+castle = make_obj('Sandcastle', bm, (castle_xy.x, castle_xy.y, 0.0), mat=m_dry)
+add_rb(castle, 'PASSIVE', 'CONVEX_HULL', fric=0.8, margin=0.002)
+
+# ---------- lights ----------
+sun_data = bpy.data.lights.new('SunsetSun', 'SUN')
+sun_data.energy = 3.5
+sun_data.color = (1.0, 0.58, 0.32)
+sun = bpy.data.objects.new('SunsetSun', sun_data)
+scene.collection.objects.link(sun)
+sun.rotation_euler = (math.radians(-72), 0.0, math.radians(-20))
+if sun.type == 'LIGHT' and sun_data.type == 'SUN':
+    sun_data.angle = math.radians(3.0)
+
+fill_data = bpy.data.lights.new('Fill', 'AREA')
+fill_data.energy = 350.0
+fill_data.color = (1.0, 0.75, 0.65)
+if fill_data.type == 'AREA':
+    fill_data.size = 6.0
+fill = bpy.data.objects.new('Fill', fill_data)
+scene.collection.objects.link(fill)
+fill.location = (2.5, -6.0, 5.0)
+fdir = Vector((1.0, 0.0, 0.0)) - fill.location
+fill.rotation_euler = fdir.to_track_quat('-Z', 'Y').to_euler()
+
+# ---------- camera ----------
+cam_data = bpy.data.cameras.new('Cam')
+cam_data.lens = 26.0
+cam = bpy.data.objects.new('Cam', cam_data)
+scene.collection.objects.link(cam)
+cam.location = (3.2, -6.2, 3.4)
+target = Vector((1.2, 0.15, 0.15))
+cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
+scene.camera = cam
+
+# ---------- render ----------
+import os
+os.makedirs(out_dir, exist_ok=True)
+for f in range(1, 121):
+    scene.frame_set(f)
+    scene.render.filepath = os.path.join(out_dir, 'frame_%04d.png' % f)
+    bpy.ops.render.render(write_still=True)
+print('OK')

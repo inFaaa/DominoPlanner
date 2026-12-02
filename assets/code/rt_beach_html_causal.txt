@@ -1,0 +1,791 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #1a1020;
+      }
+      #c {
+        display: block;
+        width: 832px;
+        height: 448px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c" width="832" height="448"></canvas>
+    <script>
+      const cv = document.getElementById("c"),
+        ctx = cv.getContext("2d");
+      const W = 832,
+        HH = 448,
+        S = 1.5,
+        OX = 80,
+        OY = 428;
+      function P(u, v, h) {
+        return [OX + (u + 0.5 * v) * S, OY - (0.55 * v + h) * S];
+      }
+      function PS(u, v, h) {
+        return P(u + 0.35 * h, v - 0.9 * h, 0);
+      }
+      const DT = 4,
+        DW = 12,
+        DH = 24;
+      function hr(i) {
+        const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+        return x - Math.floor(x);
+      }
+      function nrm(a) {
+        const l = Math.hypot(a[0], a[1], a[2]);
+        return [a[0] / l, a[1] / l, a[2] / l];
+      }
+      function dot(a, b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      }
+      const LG = nrm([-0.3, 0.6, 0.6]),
+        VIEW = [-0.5, 1, -0.55];
+      const dl = [0.6, 0.8];
+      let dr = [0.857, -0.515];
+      {
+        const l = Math.hypot(dr[0], dr[1]);
+        dr = [dr[0] / l, dr[1] / l];
+      }
+      const pal = ["#c0392b", "#2e6fb0", "#e2b33c", "#3c8f5a", "#e07b39", "#7d4fa0"];
+      const C = [],
+        L = [],
+        R = [];
+      for (let i = 0; i < 7; i++)
+        C.push({ u: 150 + 20 * i, v: 90, d: [1, 0], col: pal[i % 6] });
+      C[6].col = "#f1ece0";
+      C[6].dark = 1;
+      for (let k = 0; k < 6; k++)
+        L.push({
+          u: 284 + dl[0] * 16 * k,
+          v: 97 + dl[1] * 16 * k,
+          d: dl,
+          col: pal[(k + 2) % 6],
+        });
+      for (let k = 0; k < 6; k++)
+        R.push({
+          u: 284 + dr[0] * 19 * k,
+          v: 83 + dr[1] * 19 * k,
+          d: dr,
+          col: pal[(k + 4) % 6],
+        });
+      const BU = L[5].u + dl[0] * 17,
+        BV = L[5].v + dl[1] * 17,
+        BP = 38,
+        BLEN = 29;
+      const SU = R[5].u + dr[0] * 11,
+        SV = R[5].v + dr[1] * 11,
+        SLEN = 44;
+      const latL = [-dl[1], dl[0]],
+        latR = [-dr[1], dr[0]];
+      const CU = 404,
+        CV = 66;
+      function dh(u) {
+        return 55 * Math.exp(-Math.pow((u - 15) / 50, 2));
+      }
+      function solve(s, T, ph) {
+        const Bx = s - T * Math.cos(ph),
+          By = T * Math.sin(ph),
+          Nx = Math.cos(ph),
+          Ny = -Math.sin(ph);
+        const f = (th) => (DH * Math.sin(th) - Bx) * Nx + (DH * Math.cos(th) - By) * Ny;
+        let lo = 0,
+          hi = Math.PI / 2 - 0.01;
+        if (f(hi) < 0) return hi;
+        if (f(lo) > 0) return 0;
+        for (let i = 0; i < 40; i++) {
+          const m = (lo + hi) / 2;
+          if (f(m) < 0) lo = m;
+          else hi = m;
+        }
+        return lo;
+      }
+      function rise(t, ts, tc, th) {
+        const x = Math.min(1, Math.max(0, (t - ts) / (tc - ts)));
+        return th * (0.35 * x + 0.65 * x * x);
+      }
+      function state(t) {
+        const dLt = (4.1 - 2.86) / 6,
+          dRt = (4.4 - 2.86) / 6;
+        const aC = [],
+          aL = [],
+          aR = [];
+        let psi = 0;
+        if (t >= 4.4) {
+          const x = Math.min(1, (t - 4.4) / 0.55);
+          psi = ((0.12 * x + 0.88 * x * x) * Math.PI) / 2;
+        }
+        let ts = 2.86 + 5 * dRt;
+        aR[5] =
+          t < ts ? 0 : t < 4.4 ? rise(t, ts, 4.4, solve(9, 0, 0)) : solve(9, 0, psi);
+        for (let k = 4; k >= 0; k--) {
+          ts = 2.86 + k * dRt;
+          const tc = ts + dRt;
+          aR[k] =
+            t < ts
+              ? 0
+              : t < tc
+                ? rise(t, ts, tc, solve(19, DT, 0))
+                : solve(19, DT, aR[k + 1]);
+        }
+        let phi = 0;
+        if (t >= 4.1) {
+          const tau = t - 4.1;
+          const raw = 0.34 * Math.exp(-1.1 * tau) * Math.sin((2 * Math.PI * tau) / 1.1);
+          const lean = 0.1 * (1 - Math.exp(-5 * tau));
+          phi = Math.max(raw, lean);
+        }
+        ts = 2.86 + 5 * dLt;
+        aL[5] =
+          t < ts
+            ? 0
+            : t < 4.1
+              ? rise(t, ts, 4.1, Math.asin(10.5 / 24))
+              : Math.asin(Math.min(0.99, (10.5 + 15 * Math.sin(phi)) / 24));
+        for (let k = 4; k >= 0; k--) {
+          ts = 2.86 + k * dLt;
+          const tc = ts + dLt;
+          aL[k] =
+            t < ts
+              ? 0
+              : t < tc
+                ? rise(t, ts, tc, solve(16, DT, 0))
+                : solve(16, DT, aL[k + 1]);
+        }
+        aC[6] =
+          t < 2.8
+            ? 0
+            : t < 2.86
+              ? rise(t, 2.8, 2.86, solve(14, DT, 0))
+              : solve(14, DT, Math.min(aL[0], aR[0]));
+        for (let i = 5; i >= 0; i--) {
+          ts = 1.3 + 0.25 * i;
+          const tc = ts + 0.25;
+          aC[i] =
+            t < ts
+              ? 0
+              : t < tc
+                ? rise(t, ts, tc, solve(20, DT, 0))
+                : solve(20, DT, aC[i + 1]);
+        }
+        let cu;
+        if (t < 1.3) {
+          cu = 25 + 112 * Math.pow(t / 1.3, 2);
+        } else {
+          cu = 137 - 4 * (1 - Math.exp(-2 * (t - 1.3)));
+        }
+        return { aC, aL, aR, psi, phi, cu };
+      }
+      function lw(o, c, s, a, n, h) {
+        const ap = a - DT / 2;
+        const ar = ap * c + h * s + DT / 2,
+          hh = -ap * s + h * c;
+        return [o.u + o.d[0] * ar - o.d[1] * n, o.v + o.d[1] * ar + o.d[0] * n, hh];
+      }
+      const FACES = [
+        [
+          [0, 1, 3, 2],
+          [-1, 0, 0],
+        ],
+        [
+          [4, 6, 7, 5],
+          [1, 0, 0],
+        ],
+        [
+          [0, 1, 5, 4],
+          [0, -1, 0],
+        ],
+        [
+          [2, 3, 7, 6],
+          [0, 1, 0],
+        ],
+        [
+          [0, 2, 6, 4],
+          [0, 0, -1],
+        ],
+        [
+          [1, 5, 7, 3],
+          [0, 0, 1],
+        ],
+      ];
+      function boxPts(o, c, s) {
+        const pts = [];
+        for (let ai = 0; ai < 2; ai++)
+          for (let ni = 0; ni < 2; ni++)
+            for (let hi = 0; hi < 2; hi++) {
+              pts.push(
+                lw(o, c, s, ai ? DT / 2 : -DT / 2, ni ? DW / 2 : -DW / 2, hi ? DH : 0),
+              );
+            }
+        return pts;
+      }
+      function rotN(o, c, s, n) {
+        const na = n[0] * c + n[2] * s,
+          nh = -n[0] * s + n[2] * c;
+        return [o.d[0] * na - o.d[1] * n[1], o.d[1] * na + o.d[0] * n[1], nh];
+      }
+      function shade(hex, b) {
+        const n = parseInt(hex.slice(1), 16);
+        const r = Math.min(255, ((n >> 16) & 255) * b + 22 * b),
+          g = Math.min(255, ((n >> 8) & 255) * b + 6 * b),
+          bb = Math.min(255, (n & 255) * b);
+        return "rgb(" + (r | 0) + "," + (g | 0) + "," + (bb | 0) + ")";
+      }
+      function poly(g, pts) {
+        g.beginPath();
+        pts.forEach((p, i) => {
+          if (i) g.lineTo(p[0], p[1]);
+          else g.moveTo(p[0], p[1]);
+        });
+        g.closePath();
+      }
+      function drawBox(g, o, th) {
+        const c = Math.cos(th),
+          s = Math.sin(th);
+        const pts = boxPts(o, c, s);
+        FACES.forEach((F, fi) => {
+          const nw = rotN(o, c, s, F[1]);
+          if (dot(nw, VIEW) >= 0) return;
+          const b = 0.58 + 0.5 * Math.max(0, dot(nw, LG));
+          poly(
+            g,
+            F[0].map((i) => P(pts[i][0], pts[i][1], pts[i][2])),
+          );
+          g.fillStyle = shade(o.col, b);
+          g.fill();
+          g.strokeStyle = "rgba(40,20,10,0.55)";
+          g.lineWidth = 0.7;
+          g.stroke();
+          if (fi < 2) {
+            const a = fi ? DT / 2 + 0.05 : -DT / 2 - 0.05;
+            const pc = o.dark ? "rgba(25,20,20,0.9)" : "rgba(250,245,235,0.92)";
+            const p1 = P(...lw(o, c, s, a, -DW / 2 + 1, DH / 2)),
+              p2 = P(...lw(o, c, s, a, DW / 2 - 1, DH / 2));
+            g.strokeStyle = pc;
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(p1[0], p1[1]);
+            g.lineTo(p2[0], p2[1]);
+            g.stroke();
+            g.fillStyle = pc;
+            [
+              [0, DH / 4],
+              [-3, DH * 0.75],
+              [3, DH * 0.75],
+            ].forEach((q) => {
+              const pp = P(...lw(o, c, s, a, q[0], q[1]));
+              g.beginPath();
+              g.arc(pp[0], pp[1], 1.3, 0, Math.PI * 2);
+              g.fill();
+            });
+          }
+        });
+      }
+      function shadowBox(g, o, th) {
+        const c = Math.cos(th),
+          s = Math.sin(th);
+        const pts = boxPts(o, c, s);
+        FACES.forEach((F) => {
+          poly(
+            g,
+            F[0].map((i) => PS(pts[i][0], pts[i][1], pts[i][2])),
+          );
+          g.fill();
+        });
+      }
+      function drawBG(g) {
+        let gr = g.createLinearGradient(0, 0, 0, 152);
+        gr.addColorStop(0, "#2a2452");
+        gr.addColorStop(0.45, "#8e4a78");
+        gr.addColorStop(0.8, "#e2775e");
+        gr.addColorStop(1, "#f7b25e");
+        g.fillStyle = gr;
+        g.fillRect(0, 0, W, 152);
+        g.save();
+        g.beginPath();
+        g.rect(0, 0, W, 150);
+        g.clip();
+        let sgr = g.createRadialGradient(330, 146, 4, 330, 146, 110);
+        sgr.addColorStop(0, "rgba(255,240,180,1)");
+        sgr.addColorStop(0.3, "rgba(255,200,120,0.55)");
+        sgr.addColorStop(1, "rgba(255,160,90,0)");
+        g.fillStyle = sgr;
+        g.fillRect(180, 20, 300, 132);
+        g.fillStyle = "#ffe9a8";
+        g.beginPath();
+        g.arc(330, 149, 24, 0, Math.PI * 2);
+        g.fill();
+        for (let i = 0; i < 7; i++) {
+          g.fillStyle = "rgba(255,170,150," + (0.18 + hr(i + 40) * 0.2) + ")";
+          g.beginPath();
+          g.ellipse(
+            hr(i + 3) * W,
+            40 + hr(i + 9) * 80,
+            40 + hr(i + 5) * 80,
+            3 + hr(i + 2) * 4,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          g.fill();
+        }
+        g.restore();
+        gr = g.createLinearGradient(0, 150, 0, 208);
+        gr.addColorStop(0, "#c66a6a");
+        gr.addColorStop(1, "#5a4470");
+        g.fillStyle = gr;
+        g.fillRect(0, 150, W, 60);
+        for (let i = 0; i < 80; i++) {
+          const y = 151 + hr(i) * 52;
+          const x = 330 + (hr(i + 99) - 0.5) * (30 + (y - 150) * 5);
+          const w = 6 + hr(i + 7) * 30;
+          g.fillStyle = "rgba(255,215,150," + Math.max(0, 0.55 - (y - 150) / 110) + ")";
+          g.fillRect(x - w / 2, y, w, 1.2);
+        }
+        gr = g.createLinearGradient(0, 200, 0, 448);
+        gr.addColorStop(0, "#8a5f62");
+        gr.addColorStop(0.35, "#a87866");
+        gr.addColorStop(1, "#c49572");
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(0, 448);
+        for (let x = 0; x <= W; x += 8) {
+          g.lineTo(x, 204 + 4 * Math.sin(x / 37) + 2 * Math.sin(x / 13));
+        }
+        g.lineTo(W, 448);
+        g.closePath();
+        g.fill();
+        g.save();
+        g.translate(345, 250);
+        g.scale(0.55, 1.6);
+        let rg = g.createRadialGradient(0, 0, 2, 0, 0, 90);
+        rg.addColorStop(0, "rgba(255,210,150,0.45)");
+        rg.addColorStop(1, "rgba(255,190,140,0)");
+        g.fillStyle = rg;
+        g.beginPath();
+        g.arc(0, 0, 90, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+        g.strokeStyle = "rgba(255,245,235,0.75)";
+        g.lineWidth = 2.5;
+        g.beginPath();
+        for (let x = 0; x <= W; x += 8) {
+          const y = 204 + 4 * Math.sin(x / 37) + 2 * Math.sin(x / 13);
+          if (x) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        }
+        g.stroke();
+        g.strokeStyle = "rgba(255,240,230,0.35)";
+        g.lineWidth = 1.2;
+        g.beginPath();
+        for (let x = 0; x <= W; x += 8) {
+          const y = 212 + 3 * Math.sin(x / 29 + 1) + 1.5 * Math.sin(x / 11);
+          if (x) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        }
+        g.stroke();
+        for (let i = 0; i < 40; i++) {
+          const y = 215 + hr(i + 300) * 200;
+          g.fillStyle = "rgba(255,200,170,0.08)";
+          g.fillRect(hr(i + 200) * W, y, 20 + hr(i + 250) * 90, 1);
+        }
+        for (let i = 0; i < 700; i++) {
+          g.fillStyle =
+            hr(i * 3 + 2) > 0.5 ? "rgba(60,30,30,0.16)" : "rgba(255,230,200,0.12)";
+          g.fillRect(hr(i * 3) * W, 212 + hr(i * 3 + 1) * 236, 1, 1);
+        }
+      }
+      function drawDune(g) {
+        g.beginPath();
+        const top = [],
+          bot = [];
+        for (let u = -90; u <= 200; u += 3) {
+          top.push(P(u, 90, dh(u)));
+          bot.push(P(u, 90 - dh(u) * 0.9, 0));
+        }
+        g.moveTo(top[0][0], top[0][1]);
+        top.forEach((p) => g.lineTo(p[0], p[1]));
+        for (let i = bot.length - 1; i >= 0; i--) g.lineTo(bot[i][0], bot[i][1]);
+        g.closePath();
+        const gr = g.createLinearGradient(0, 270, 0, 400);
+        gr.addColorStop(0, "#b27c5e");
+        gr.addColorStop(1, "#93644f");
+        g.fillStyle = gr;
+        g.fill();
+        g.strokeStyle = "rgba(240,180,130,0.7)";
+        g.lineWidth = 1.5;
+        g.beginPath();
+        top.forEach((p, i) => {
+          if (i) g.lineTo(p[0], p[1]);
+          else g.moveTo(p[0], p[1]);
+        });
+        g.stroke();
+        for (let i = 0; i < 120; i++) {
+          const u = -60 + hr(i + 500) * 180,
+            f = hr(i + 600);
+          const p = P(u, 90 - dh(u) * 0.9 * f, dh(u) * (1 - f));
+          g.fillStyle = "rgba(70,35,30,0.15)";
+          g.fillRect(p[0], p[1], 1, 1);
+        }
+      }
+      function drawCoco(g, cu) {
+        const c = P(cu, 90, dh(cu) + 11);
+        const r = 11 * S;
+        const rot = (cu - 25) / 11;
+        const gr = g.createRadialGradient(
+          c[0] - r * 0.4,
+          c[1] - r * 0.4,
+          1,
+          c[0],
+          c[1],
+          r,
+        );
+        gr.addColorStop(0, "#9a6a3c");
+        gr.addColorStop(0.6, "#5e3a1e");
+        gr.addColorStop(1, "#2e1a0c");
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(c[0], c[1], r, 0, Math.PI * 2);
+        g.fill();
+        g.save();
+        g.beginPath();
+        g.arc(c[0], c[1], r, 0, Math.PI * 2);
+        g.clip();
+        g.strokeStyle = "rgba(25,12,4,0.5)";
+        g.lineWidth = 1;
+        for (let k = 0; k < 8; k++) {
+          const a = rot + (k * Math.PI) / 4;
+          const ox = Math.cos(a) * r * 0.55,
+            oy = Math.sin(a) * r * 0.55;
+          g.beginPath();
+          g.moveTo(c[0] + ox - Math.sin(a) * r, c[1] + oy + Math.cos(a) * r);
+          g.quadraticCurveTo(
+            c[0] + ox * 1.3,
+            c[1] + oy * 1.3,
+            c[0] + ox + Math.sin(a) * r,
+            c[1] + oy - Math.cos(a) * r,
+          );
+          g.stroke();
+        }
+        g.restore();
+        g.fillStyle = "#1c0f06";
+        for (let k = 0; k < 3; k++) {
+          const a = rot + k * 0.7;
+          const e = [c[0] + Math.cos(a) * r * 0.4, c[1] + Math.sin(a) * r * 0.4];
+          g.beginPath();
+          g.arc(e[0], e[1], 1.8, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.strokeStyle = "rgba(255,180,110,0.6)";
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(c[0], c[1], r - 1, Math.PI * 1.05, Math.PI * 1.6);
+        g.stroke();
+      }
+      function bellA(phi, s) {
+        const sp = Math.sin(phi),
+          cp = Math.cos(phi);
+        return [BU + dl[0] * sp * s, BV + dl[1] * sp * s, BP - cp * s];
+      }
+      function postPos(sg) {
+        return [BU + latL[0] * 14 * sg, BV + latL[1] * 14 * sg];
+      }
+      function drawPost(g, sg) {
+        const q = postPos(sg);
+        const b = P(q[0], q[1], -1),
+          m = P(q[0] + 0.8 * sg, q[1], 22),
+          t = P(q[0], q[1], 43);
+        g.lineCap = "round";
+        g.strokeStyle = "#7a6a5c";
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(b[0], b[1]);
+        g.quadraticCurveTo(m[0], m[1], t[0], t[1]);
+        g.stroke();
+        g.strokeStyle = "rgba(230,200,170,0.5)";
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(b[0] - 1, b[1]);
+        g.quadraticCurveTo(m[0] - 1, m[1], t[0] - 1, t[1]);
+        g.stroke();
+        g.fillStyle = "#9a6c56";
+        g.beginPath();
+        g.ellipse(b[0], b[1] + 1, 6, 2.2, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      function drawStand(g, phi) {
+        drawPost(g, 1);
+        const q1 = postPos(1),
+          q2 = postPos(-1);
+        const a = P(q1[0], q1[1], 41),
+          b = P(q2[0], q2[1], 41);
+        g.strokeStyle = "#857262";
+        g.lineWidth = 5;
+        g.lineCap = "round";
+        g.beginPath();
+        g.moveTo(a[0], a[1]);
+        g.lineTo(b[0], b[1]);
+        g.stroke();
+        g.strokeStyle = "rgba(235,205,175,0.5)";
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(a[0], a[1] - 1.5);
+        g.lineTo(b[0], b[1] - 1.5);
+        g.stroke();
+        const cb = P(BU, BV, 41),
+          pv = P(BU, BV, BP);
+        g.strokeStyle = "#3a2a1a";
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(cb[0], cb[1]);
+        g.lineTo(pv[0], pv[1]);
+        g.stroke();
+        drawBell(g, phi);
+        drawPost(g, -1);
+      }
+      function drawBell(g, phi) {
+        const top = P(...bellA(phi, 1)),
+          rim = P(...bellA(phi, BLEN));
+        const ax = rim[0] - top[0],
+          ay = rim[1] - top[1],
+          len = Math.hypot(ax, ay);
+        const ux = ax / len,
+          uy = ay / len,
+          px = -uy,
+          py = ux;
+        const lp = [],
+          rp = [];
+        for (let j = 0; j <= 12; j++) {
+          const s = 1 + ((BLEN - 1) * j) / 12;
+          let r = 3 + 4.2 * Math.pow(j / 12, 1.8);
+          if (j == 12) r += 0.8;
+          const c = P(...bellA(phi, s));
+          lp.push([c[0] - px * r * S, c[1] - py * r * S]);
+          rp.push([c[0] + px * r * S, c[1] + py * r * S]);
+        }
+        g.beginPath();
+        g.moveTo(lp[0][0], lp[0][1]);
+        lp.forEach((p) => g.lineTo(p[0], p[1]));
+        for (let i = 12; i >= 0; i--) g.lineTo(rp[i][0], rp[i][1]);
+        g.closePath();
+        const gr = g.createLinearGradient(
+          rim[0] - px * 12,
+          rim[1] - py * 12,
+          rim[0] + px * 12,
+          rim[1] + py * 12,
+        );
+        gr.addColorStop(0, "#5a3a10");
+        gr.addColorStop(0.3, "#f0cc70");
+        gr.addColorStop(0.55, "#c08f30");
+        gr.addColorStop(1, "#4a300c");
+        g.fillStyle = gr;
+        g.fill();
+        g.strokeStyle = "rgba(60,35,10,0.8)";
+        g.lineWidth = 0.8;
+        g.stroke();
+        const ang = Math.atan2(py, px);
+        g.fillStyle = "#2e1e08";
+        g.beginPath();
+        g.ellipse(rim[0], rim[1], 7.8 * S, 7.8 * S * 0.33, ang, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = "#d8b050";
+        g.lineWidth = 1;
+        g.stroke();
+        const cl = P(...bellA(phi, BLEN - 1));
+        g.fillStyle = "#6a4a18";
+        g.beginPath();
+        g.arc(cl[0], cl[1], 2, 0, Math.PI * 2);
+        g.fill();
+        const cr = P(...bellA(phi, 0));
+        g.strokeStyle = "#b88a30";
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.arc(cr[0], cr[1], 2, 0, Math.PI * 2);
+        g.stroke();
+      }
+      function stickPt(s, psi) {
+        return [
+          SU + dr[0] * Math.sin(psi) * s,
+          SV + dr[1] * Math.sin(psi) * s,
+          Math.cos(psi) * s + 0.7 * Math.sin(psi),
+        ];
+      }
+      function flagPts(psi, a, b, m, w) {
+        const p1 = stickPt(a, psi),
+          p2 = stickPt(b, psi),
+          pm = stickPt(m, psi);
+        return [p1, p2, [pm[0] + latR[0] * w, pm[1] + latR[1] * w, pm[2]]];
+      }
+      function drawStick(g, psi) {
+        const b = P(...stickPt(-1, psi)),
+          t = P(...stickPt(SLEN, psi));
+        g.strokeStyle = "#e2d2a8";
+        g.lineWidth = 2.2;
+        g.lineCap = "round";
+        g.beginPath();
+        g.moveTo(b[0], b[1]);
+        g.lineTo(t[0], t[1]);
+        g.stroke();
+        g.strokeStyle = "rgba(90,60,30,0.6)";
+        g.lineWidth = 0.7;
+        g.beginPath();
+        g.moveTo(b[0] + 1, b[1]);
+        g.lineTo(t[0] + 1, t[1]);
+        g.stroke();
+        poly(
+          g,
+          flagPts(psi, SLEN, SLEN - 13, SLEN - 6.5, 17).map((p) => P(...p)),
+        );
+        g.fillStyle = "#f3eee2";
+        g.fill();
+        g.strokeStyle = "rgba(120,90,70,0.7)";
+        g.lineWidth = 0.7;
+        g.stroke();
+        poly(
+          g,
+          flagPts(psi, SLEN - 3, SLEN - 10, SLEN - 6.5, 8).map((p) => P(...p)),
+        );
+        g.fillStyle = "#c8323a";
+        g.fill();
+      }
+      function cyl(g, u, v, h0, r, hg, c1, c2, ct) {
+        const b = P(u, v, h0),
+          t = P(u, v, h0 + hg);
+        const rx = r * S,
+          ry = r * S * 0.42;
+        const gr = g.createLinearGradient(b[0] - rx, 0, b[0] + rx, 0);
+        gr.addColorStop(0, c2);
+        gr.addColorStop(0.35, c1);
+        gr.addColorStop(1, c2);
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(t[0] + rx, t[1]);
+        g.lineTo(b[0] + rx, b[1]);
+        g.ellipse(b[0], b[1], rx, ry, 0, 0, Math.PI, false);
+        g.lineTo(t[0] - rx, t[1]);
+        g.closePath();
+        g.fill();
+        g.fillStyle = ct;
+        g.beginPath();
+        g.ellipse(t[0], t[1], rx, ry, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      function crenel(g, u, v, h, r) {
+        for (let k = 0; k < 5; k++) {
+          const a = Math.PI * (0.1 + 0.2 * k);
+          const q = P(u + Math.cos(a) * r, v - Math.sin(a) * r, h);
+          g.fillStyle = "#c79a6c";
+          g.fillRect(q[0] - 2.5, q[1] - 5, 5, 5);
+          g.fillStyle = "#a87a50";
+          g.fillRect(q[0] + 1, q[1] - 5, 1.5, 5);
+        }
+      }
+      function drawCastle(g) {
+        const A = "#d1a272",
+          B = "#9c6f48",
+          T = "#e0b688";
+        cyl(g, CU, CV, 0, 17, 10, A, B, T);
+        cyl(g, CU, CV, 10, 11, 10, A, B, T);
+        cyl(g, CU, CV, 20, 6, 10, A, B, T);
+        crenel(g, CU, CV, 30, 5.5);
+        crenel(g, CU, CV, 20, 10.5);
+        const d = P(CU - 3, CV - 17, 0);
+        g.fillStyle = "#5a3a24";
+        g.beginPath();
+        g.moveTo(d[0] - 4, d[1]);
+        g.lineTo(d[0] - 4, d[1] - 7);
+        g.arc(d[0], d[1] - 7, 4, Math.PI, 0);
+        g.lineTo(d[0] + 4, d[1]);
+        g.closePath();
+        g.fill();
+        cyl(g, CU - 16, CV - 8, 0, 5, 17, A, B, T);
+        crenel(g, CU - 16, CV - 8, 17, 4.5);
+        cyl(g, CU + 15, CV - 10, 0, 4.5, 15, A, B, T);
+        crenel(g, CU + 15, CV - 10, 15, 4);
+      }
+      const bg = document.createElement("canvas");
+      bg.width = W;
+      bg.height = HH;
+      drawBG(bg.getContext("2d"));
+      const shc = document.createElement("canvas");
+      shc.width = W;
+      shc.height = HH;
+      const sg = shc.getContext("2d");
+      function line(g, a, b, w) {
+        g.lineWidth = w;
+        g.lineCap = "round";
+        g.beginPath();
+        g.moveTo(a[0], a[1]);
+        g.lineTo(b[0], b[1]);
+        g.stroke();
+      }
+      window.pixelcodeSetup = function (o) {};
+      window.pixelcodeFrame = function (f, n) {
+        const t = (f - 1) / 24;
+        const st = state(t);
+        ctx.clearRect(0, 0, W, HH);
+        ctx.drawImage(bg, 0, 0);
+        drawDune(ctx);
+        sg.clearRect(0, 0, W, HH);
+        sg.fillStyle = "#2a1020";
+        sg.strokeStyle = "#2a1020";
+        C.forEach((o, i) => shadowBox(sg, o, st.aC[i]));
+        L.forEach((o, i) => shadowBox(sg, o, st.aL[i]));
+        R.forEach((o, i) => shadowBox(sg, o, st.aR[i]));
+        const cc = P(st.cu + 4, 80, dh(st.cu));
+        sg.beginPath();
+        sg.ellipse(cc[0], cc[1], 13 * S, 5 * S, -0.2, 0, Math.PI * 2);
+        sg.fill();
+        line(sg, PS(...bellA(st.phi, 1)), PS(...bellA(st.phi, BLEN)), 9 * S);
+        [1, -1].forEach((s) => {
+          const q = postPos(s);
+          line(sg, PS(q[0], q[1], 0), PS(q[0], q[1], 43), 5);
+        });
+        {
+          const q1 = postPos(1),
+            q2 = postPos(-1);
+          line(sg, PS(q1[0], q1[1], 41), PS(q2[0], q2[1], 41), 5);
+        }
+        line(sg, PS(...stickPt(0, st.psi)), PS(...stickPt(SLEN, st.psi)), 2.5);
+        poly(
+          sg,
+          flagPts(st.psi, SLEN, SLEN - 13, SLEN - 6.5, 17).map((p) => PS(...p)),
+        );
+        sg.fill();
+        const cs = PS(CU, CV, 14);
+        sg.beginPath();
+        sg.ellipse(cs[0] + 8, cs[1], 24 * S, 9 * S, 0, 0, Math.PI * 2);
+        sg.fill();
+        ctx.globalAlpha = 0.3;
+        ctx.drawImage(shc, 0, 0);
+        ctx.globalAlpha = 1;
+        const objs = [];
+        C.forEach((o, i) =>
+          objs.push({ k: o.v - o.u * 0.001, d: () => drawBox(ctx, o, st.aC[i]) }),
+        );
+        L.forEach((o, i) => objs.push({ k: o.v, d: () => drawBox(ctx, o, st.aL[i]) }));
+        R.forEach((o, i) => objs.push({ k: o.v, d: () => drawBox(ctx, o, st.aR[i]) }));
+        objs.push({ k: 90.5, d: () => drawCoco(ctx, st.cu) });
+        objs.push({ k: BV, d: () => drawStand(ctx, st.phi) });
+        objs.push({ k: SV, d: () => drawStick(ctx, st.psi) });
+        objs.push({ k: CV, d: () => drawCastle(ctx) });
+        objs.sort((a, b) => b.k - a.k);
+        objs.forEach((o) => o.d());
+        const vg = ctx.createRadialGradient(416, 240, 200, 416, 240, 520);
+        vg.addColorStop(0, "rgba(0,0,0,0)");
+        vg.addColorStop(1, "rgba(30,10,30,0.35)");
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, W, HH);
+        return true;
+      };
+      window.pixelcodeFrame(1, 120);
+    </script>
+  </body>
+</html>

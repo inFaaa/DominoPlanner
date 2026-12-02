@@ -1,0 +1,426 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #000;
+      }
+      #stage {
+        position: relative;
+        width: 832px;
+        height: 448px;
+        overflow: hidden;
+        background: linear-gradient(#e9dcc6, #d8c6a8 40%, #cbb592);
+      }
+      #bg {
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+      .abs {
+        position: absolute;
+      }
+      .book {
+        position: absolute;
+        width: 16px;
+        height: 90px;
+        top: 240px;
+        transform-origin: 16px 90px;
+        border-radius: 2px;
+        box-sizing: border-box;
+        border: 1px solid rgba(0, 0, 0, 0.45);
+      }
+      .book .band {
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        height: 4px;
+        background: rgba(255, 230, 150, 0.75);
+      }
+      #ruler {
+        position: absolute;
+        left: 430px;
+        top: 310px;
+        width: 180px;
+        height: 5px;
+        transform-origin: 60px 0px;
+        background: linear-gradient(#f4f0e2, #cfc7ae);
+        border: 1px solid #7d7458;
+        box-sizing: border-box;
+        background-image:
+          repeating-linear-gradient(90deg, #555 0 1px, transparent 1px 9px),
+          linear-gradient(#f4f0e2, #cfc7ae);
+        background-size:
+          100% 2px,
+          100% 100%;
+        background-repeat: no-repeat;
+      }
+      #ball {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #ffd29a, #ff8a1c 45%, #c85a00);
+      }
+      #car {
+        position: absolute;
+        width: 62px;
+        height: 36px;
+        top: 294px;
+      }
+      #car .body {
+        position: absolute;
+        left: 0;
+        top: 10px;
+        width: 62px;
+        height: 17px;
+        background: linear-gradient(#ff5a4a, #b81e14);
+        border-radius: 6px 9px 4px 4px;
+        border: 1px solid #6a0d08;
+        box-sizing: border-box;
+      }
+      #car .cab {
+        position: absolute;
+        left: 14px;
+        top: 0px;
+        width: 28px;
+        height: 13px;
+        background: linear-gradient(#ff6d5e, #c42b1f);
+        border-radius: 8px 10px 0 0;
+        border: 1px solid #6a0d08;
+        box-sizing: border-box;
+      }
+      #car .win {
+        position: absolute;
+        left: 19px;
+        top: 3px;
+        width: 18px;
+        height: 7px;
+        background: #bfe6ff;
+        border-radius: 4px 6px 0 0;
+      }
+      .wheel {
+        position: absolute;
+        top: 22px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #222;
+        box-sizing: border-box;
+        border: 2px solid #111;
+      }
+      .wheel i {
+        position: absolute;
+        left: 5px;
+        top: 0;
+        width: 2px;
+        height: 10px;
+        background: #bbb;
+      }
+      .wheel b {
+        position: absolute;
+        left: 0;
+        top: 4px;
+        width: 10px;
+        height: 2px;
+        background: #bbb;
+      }
+      #key {
+        position: absolute;
+        left: -7px;
+        top: 12px;
+        width: 8px;
+        height: 10px;
+        transform-origin: 8px 5px;
+      }
+      #key div {
+        position: absolute;
+        width: 8px;
+        height: 3px;
+        background: #d9b24a;
+        border: 1px solid #6b5212;
+      }
+      .shadow {
+        position: absolute;
+        border-radius: 50%;
+        background: rgba(40, 20, 0, 0.28);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <svg id="bg" width="832" height="448">
+        <defs>
+          <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#a8703f" />
+            <stop offset="1" stop-color="#7a4a24" />
+          </linearGradient>
+          <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#6b3f1c" />
+            <stop offset="1" stop-color="#3e220d" />
+          </linearGradient>
+        </defs>
+        <polygon points="60,180 772,180 832,400 0,400" fill="url(#wood)" />
+        <g stroke="#6a3f1c" stroke-opacity=".35" fill="none">
+          <path d="M40,210 C250,200 520,222 790,206" />
+          <path d="M25,250 C260,240 560,262 805,246" />
+          <path d="M15,290 C300,282 540,300 815,288" />
+          <path d="M8,350 C280,340 560,362 822,350" />
+          <path d="M4,380 C300,372 600,390 828,378" />
+        </g>
+        <rect x="0" y="400" width="832" height="48" fill="url(#edge)" />
+        <g id="pencil">
+          <polygon
+            points="484,316 496,316 536,288 524,288"
+            fill="#e0a91c"
+            stroke="#8a6208"
+          />
+          <line x1="490" y1="316" x2="530" y2="288" stroke="#f6cf52" stroke-width="2" />
+          <polygon points="524,288 536,288 548,276" fill="#e8c99a" stroke="#8a6208" />
+          <circle cx="546" cy="278" r="2" fill="#333" />
+          <polygon
+            points="490,314 497,318 497,326 490,330 483,326 483,318"
+            fill="#f2b928"
+            stroke="#7a5606"
+          />
+          <circle cx="490" cy="322" r="4.5" fill="#ff9fb0" stroke="#a55" />
+        </g>
+        <ellipse cx="490" cy="331" rx="14" ry="3" fill="rgba(40,20,0,.25)" />
+        <ellipse cx="748" cy="331" rx="26" ry="5" fill="rgba(40,20,0,.3)" />
+        <g id="cupback">
+          <polygon points="721,268 775,268 767,330 729,330" fill="#d9d3c4" />
+          <ellipse cx="748" cy="268" rx="27" ry="6" fill="#cfc8b6" />
+        </g>
+      </svg>
+      <div
+        id="carShadow"
+        class="shadow"
+        style="top: 327px; width: 66px; height: 8px"
+      ></div>
+      <div id="books"></div>
+      <div id="ruler"></div>
+      <div id="ballShadow" class="shadow" style="width: 14px; height: 4px"></div>
+      <div id="ball"></div>
+      <div id="car">
+        <div id="key">
+          <div style="left: 0; top: 0"></div>
+          <div style="left: 0; top: 6px"></div>
+        </div>
+        <div class="cab"></div>
+        <div class="win"></div>
+        <div class="body"></div>
+        <div class="wheel" id="w1" style="left: 6px"><i></i><b></b></div>
+        <div class="wheel" id="w2" style="left: 42px"><i></i><b></b></div>
+      </div>
+      <svg class="abs" style="left: 0; top: 0" width="832" height="448">
+        <polygon
+          points="721,268 775,268 767,330 729,330"
+          fill="#f7f4ec"
+          fill-opacity=".62"
+          stroke="#9c9383"
+        />
+        <path
+          d="M724,290 L772,290"
+          stroke="#3a8fd0"
+          stroke-width="5"
+          stroke-opacity=".55"
+        />
+        <path
+          d="M721,268 A27,6 0 0 0 775,268"
+          fill="none"
+          stroke="#8e8676"
+          stroke-width="2"
+        />
+        <path
+          d="M721,268 A27,6 0 0 1 775,268"
+          fill="none"
+          stroke="#b5ad9c"
+          stroke-width="1.5"
+        />
+      </svg>
+    </div>
+    <script>
+      (function () {
+        var H = 90,
+          PIV = [150, 200, 250, 300, 350],
+          PX = 490,
+          PY = 310;
+        var COL = ["#2f5d8a", "#8a2f3a", "#2f7a4a", "#6a4a8a", "#9a6a1f"];
+        var phi0 = Math.asin(16 / 120),
+          phi1 = -Math.asin(16 / 60);
+        function deg(r) {
+          return (r * 180) / Math.PI;
+        }
+        function rad(d) {
+          return (d * Math.PI) / 180;
+        }
+        var books = [];
+        var bc = document.getElementById("books");
+        for (var i = 0; i < 5; i++) {
+          var d = document.createElement("div");
+          d.className = "book";
+          d.style.left = PIV[i] - 16 + "px";
+          d.style.background = "linear-gradient(90deg," + COL[i] + ",#111 160%)";
+          var b1 = document.createElement("div");
+          b1.className = "band";
+          b1.style.top = "10px";
+          var b2 = document.createElement("div");
+          b2.className = "band";
+          b2.style.top = "74px";
+          d.appendChild(b1);
+          d.appendChild(b2);
+          bc.appendChild(d);
+          books.push(d);
+        }
+        function leftEnd(p) {
+          return { x: PX - 60 * Math.cos(p), y: PY - 60 * Math.sin(p) };
+        }
+        function b5c(p) {
+          var E = leftEnd(p);
+          return deg(Math.atan2(E.x - 350, 330 - E.y));
+        }
+        var thC5 = b5c(phi0);
+        var thC = deg(Math.asin(34 / 90));
+        function ballOn(p) {
+          var c = Math.cos(p),
+            s = Math.sin(p);
+          return { x: PX + 110 * c + 7 * s, y: PY + 110 * s - 7 * c };
+        }
+        function phiAt(t) {
+          if (t < 3) return phi0;
+          if (t < 3.18) {
+            var u = (t - 3) / 0.18;
+            return phi0 + (phi1 - phi0) * u * u;
+          }
+          return phi1;
+        }
+        var TS = [0.8, 1.25, 1.62, 1.97, 2.3],
+          TT = [0.45, 0.37, 0.35, 0.33, 0.7];
+        function free(i, t) {
+          if (t < TS[i]) return 0;
+          var u = (t - TS[i]) / TT[i];
+          var v;
+          if (i == 0) v = thC * (0.5 * u + 0.5 * u * u);
+          else if (i == 4) v = thC5 * u * u;
+          else v = thC * u * u;
+          return Math.min(v, 89);
+        }
+        function constrain(i, tn) {
+          var r = rad(tn),
+            nx = -Math.cos(r),
+            ny = -Math.sin(r);
+          function dd(th) {
+            var a = rad(th);
+            return (
+              (PIV[i] + H * Math.sin(a) - PIV[i + 1]) * nx + -H * Math.cos(a) * ny - 16
+            );
+          }
+          if (dd(89) >= 0) return 89;
+          var lo = 0,
+            hi = 89;
+          for (var k = 0; k < 40; k++) {
+            var m = (lo + hi) / 2;
+            if (dd(m) > 0) lo = m;
+            else hi = m;
+          }
+          return lo;
+        }
+        function faceX(th) {
+          var a = rad(th);
+          return 150 - 16 * Math.cos(a) + 20 * Math.sin(a);
+        }
+        var L = ballOn(phi1),
+          TL = 3.18,
+          TE = 4.3,
+          TF = TE - TL,
+          G = 400,
+          TX = 735,
+          TY = 262;
+        var VX = (TX - L.x) / TF,
+          VY = (TY - L.y - 0.5 * G * TF * TF) / TF;
+        function postBall(tau) {
+          var x = TX,
+            y = TY,
+            vx = VX,
+            vy = VY + G * TF,
+            dt = 1 / 600,
+            n = Math.round(tau / dt);
+          for (var k = 0; k < n; k++) {
+            vy += G * dt;
+            x += vx * dt;
+            y += vy * dt;
+            var hw = 19 + (8 * (330 - Math.min(330, Math.max(268, y)))) / 62 - 2;
+            if (x > 748 + hw - 7) {
+              x = 748 + hw - 7;
+              vx = -0.35 * Math.abs(vx);
+            }
+            if (x < 748 - hw + 7) {
+              x = 748 - hw + 7;
+              vx = 0.35 * Math.abs(vx);
+            }
+            if (y > 319) {
+              y = 319;
+              vy = -0.3 * vy;
+              if (Math.abs(vy) < 25) vy = 0;
+              vx *= 0.97;
+              vx += (748 - x) * dt * 8;
+            }
+          }
+          return { x: x, y: y };
+        }
+        var car = document.getElementById("car"),
+          w1 = document.getElementById("w1"),
+          w2 = document.getElementById("w2"),
+          key = document.getElementById("key"),
+          cs = document.getElementById("carShadow"),
+          ruler = document.getElementById("ruler"),
+          ball = document.getElementById("ball"),
+          bs = document.getElementById("ballShadow");
+        window.pixelcodeSetup = function () {};
+        window.pixelcodeFrame = function (f, total) {
+          var t = (f - 1) / 24;
+          var phi = phiAt(t);
+          var th = [0, 0, 0, 0, 0];
+          th[4] = Math.min(free(4, t), b5c(phi));
+          for (var i = 3; i >= 0; i--) {
+            th[i] = Math.min(free(i, t), constrain(i, th[i + 1]));
+          }
+          for (var i = 0; i < 5; i++)
+            books[i].style.transform = "rotate(" + th[i].toFixed(3) + "deg)";
+          var cx;
+          if (t < 0.8) cx = 70 + 80 * t;
+          else if (t <= 1.25) cx = faceX(th[0]);
+          else cx = faceX(thC);
+          car.style.left = cx - 62 + "px";
+          cs.style.left = cx - 64 + "px";
+          var rot = deg((cx - 70) / 7);
+          w1.style.transform = "rotate(" + rot + "deg)";
+          w2.style.transform = "rotate(" + rot + "deg)";
+          var kr = t < 1.25 ? t * 600 : 750;
+          key.style.transform = "scaleY(" + Math.cos(rad(kr)).toFixed(3) + ")";
+          ruler.style.transform = "rotate(" + deg(phi).toFixed(3) + "deg)";
+          var bp;
+          if (t < TL) bp = ballOn(phi);
+          else if (t < TE) {
+            var s = t - TL;
+            bp = { x: L.x + VX * s, y: L.y + VY * s + 0.5 * G * s * s };
+          } else bp = postBall(t - TE);
+          ball.style.left = bp.x - 7 + "px";
+          ball.style.top = bp.y - 7 + "px";
+          var inCup = bp.x > 722 && bp.x < 774 && t > TE;
+          var hgt = Math.max(0, 330 - bp.y - 7);
+          var sc = Math.max(0.3, 1 - hgt / 200);
+          bs.style.display = inCup ? "none" : "block";
+          bs.style.left = bp.x - 7 * sc + "px";
+          bs.style.top = "330px";
+          bs.style.width = 14 * sc + "px";
+          bs.style.opacity = sc;
+        };
+      })();
+    </script>
+  </body>
+</html>

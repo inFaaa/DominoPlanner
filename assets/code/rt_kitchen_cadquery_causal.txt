@@ -1,0 +1,55 @@
+import sys
+import cadquery as cq
+OUT = sys.argv[1]
+
+# Counter: top surface at z=0
+counter = cq.Workplane('XY').box(820, 420, 30).translate((0, 0, -15))
+
+# Curved wooden track: block with concave quarter-circle cut
+blk = cq.Workplane('XY').box(150, 30, 150).translate((-225, 0, 75))
+cut = cq.Workplane('XZ').circle(145).extrude(20, both=True).translate((-150, 0, 150))
+track = blk.cut(cut)
+# side rails
+for sy in (-17, 17):
+    rail = cq.Workplane('XY').box(150, 4, 150).translate((-225, sy, 75))
+    rcut = cq.Workplane('XZ').circle(135).extrude(5, both=True).translate((-150, sy, 150))
+    track = track.union(rail.cut(rcut))
+
+# Glass marble near top of curve
+marble = cq.Workplane('XY').sphere(8).translate((-278.7, 0, 103.1))
+
+# Dominoes
+dominoes = []
+for i in range(8):
+    x = -130 + i * 30
+    d = cq.Workplane('XY').box(8, 24, 48).edges().fillet(1).translate((x, 0, 24))
+    dominoes.append(d)
+
+# Spoon seesaw with fulcrum
+handle = cq.Workplane('XY').box(150, 12, 4).translate((-25, 0, 2))
+bowl = cq.Workplane('XY').ellipse(30, 20).extrude(6).translate((75, 0, 0))
+bowl = bowl.cut(cq.Workplane('XY').ellipse(26, 16).extrude(6).translate((75, 0, 3)))
+spoon = handle.union(bowl)
+spoon = spoon.rotate((0, 0, 0), (0, 1, 0), 8).translate((220, 0, 14))
+fulcrum = cq.Workplane('XZ').circle(7).extrude(15, both=True).translate((220, 0, 7))
+spoon = spoon.union(fulcrum)
+
+# Sugar cube in the bowl
+sugar = cq.Workplane('XY').box(12, 12, 12).translate((294, 0, 12))
+
+# Espresso cup
+cup = cq.Workplane('XY').circle(30).extrude(55).faces('>Z').shell(-3)
+cup = cup.translate((365, 0, 0))
+cuphandle = cq.Workplane('XY').box(6, 20, 30).translate((365, 36, 30)).cut(cq.Workplane('XY').box(6, 10, 18).translate((365, 36, 30)))
+cuphandle = cq.Workplane('YZ').rect(14, 28).extrude(4, both=True).translate((365, 0, 30))
+cuphandle = cq.Workplane('XY').box(8, 18, 30).translate((365, 38, 30)).cut(cq.Workplane('XY').box(10, 8, 18).translate((365, 40, 30)))
+cup = cup.union(cuphandle)
+
+cq.exporters.export(counter, OUT + '/counter.stl')
+cq.exporters.export(track, OUT + '/track.stl')
+cq.exporters.export(marble, OUT + '/marble.stl')
+for i, d in enumerate(dominoes):
+    cq.exporters.export(d, OUT + '/domino_%d.stl' % (i + 1))
+cq.exporters.export(spoon, OUT + '/spoon.stl')
+cq.exporters.export(sugar, OUT + '/sugar_cube.stl')
+cq.exporters.export(cup, OUT + '/espresso_cup.stl')

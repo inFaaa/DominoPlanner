@@ -1,0 +1,79 @@
+import sys, math
+import cadquery as cq
+OUT = sys.argv[1]
+
+# Bench (top surface at z=0)
+bench = cq.Workplane('XY').box(1500, 1000, 40).translate((0, 250, -20))
+for lx in (-700, 700):
+    for ly in (-200, 700):
+        bench = bench.union(cq.Workplane('XY').box(60, 60, 760).translate((lx, ly, -420)))
+
+# Pivot stand + pin, lever at z 200..220
+pivot = cq.Workplane('XY').box(40, 80, 200).translate((0, 0, 100))
+pivot = pivot.union(cq.Workplane('XZ').circle(6).extrude(30, both=True).translate((0, 0, 210)))
+lever = cq.Workplane('XY').box(620, 30, 20).translate((0, 0, 210))
+
+# Tin bucket hanging from left end
+bx = -280
+bucket = cq.Workplane('XY').circle(50).extrude(80).translate((bx, 0, 90))
+bucket = bucket.cut(cq.Workplane('XY').circle(48).extrude(80).translate((bx, 0, 92)))
+bucket = bucket.union(cq.Workplane('XY').circle(2).extrude(32).translate((bx, 0, 169)))
+bucket = bucket.union(cq.Workplane('XZ').circle(2).extrude(50, both=True).translate((bx, 0, 170)))
+
+# Ramps
+def ramp(p0, p1, w=50):
+    dx, dy, dz = p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]
+    h = math.hypot(dx, dy); L = math.sqrt(h*h + dz*dz)
+    r = cq.Workplane('XY').box(L, w, 6)
+    r = r.union(cq.Workplane('XY').box(L, 6, 16).translate((0, w/2, 5)))
+    r = r.union(cq.Workplane('XY').box(L, 6, 16).translate((0, -w/2, 5)))
+    r = r.rotate((0,0,0), (0,1,0), math.degrees(math.atan2(-dz, h)))
+    r = r.rotate((0,0,0), (0,0,1), math.degrees(math.atan2(dy, dx)))
+    r = r.translate(((p0[0]+p1[0])/2, (p0[1]+p1[1])/2, (p0[2]+p1[2])/2))
+    post = cq.Workplane('XY').box(30, 30, p0[2]-3).translate((p0[0], p0[1], (p0[2]-3)/2))
+    return r.union(post)
+
+A0, A1 = (-280, 350, 380), (-280, 40, 190)
+B0, B1 = (-600, 0, 380), (-320, 0, 190)
+ramp1 = ramp(A0, A1)
+ramp2 = ramp(B0, B1)
+
+def on_ramp(p0, p1, s, rad):
+    v = [p1[i]-p0[i] for i in range(3)]
+    L = math.sqrt(sum(c*c for c in v))
+    return (p0[0]+v[0]*s/L, p0[1]+v[1]*s/L, p0[2]+v[2]*s/L + 3 + rad + 2)
+
+steel_ball = cq.Workplane('XY').sphere(12).translate(on_ramp(A0, A1, 40, 12))
+glass_marble = cq.Workplane('XY').sphere(20).translate(on_ramp(B0, B1, 50, 20))
+
+# Slope: platform z=120 for y -150..0, incline to y=500
+slope = cq.Workplane('YZ').polyline([(-150, 0), (-150, 120), (0, 120), (500, 0)]).close().extrude(100).translate((250, 0, 0))
+
+# Gate under lever right end
+gate = cq.Workplane('XY').box(80, 10, 80).translate((300, 0, 160))
+
+# Red toy car on platform
+car = cq.Workplane('XY').box(40, 80, 25).translate((300, -60, 144.5))
+car = car.union(cq.Workplane('XY').box(36, 40, 18).translate((300, -65, 166)))
+for wy in (-85, -35):
+    for wx in (278, 322):
+        car = car.union(cq.Workplane('YZ').circle(10).extrude(4, both=True).translate((wx, wy, 130)))
+
+# Tower of 12 blocks (6 layers x 2)
+blocks = []
+for layer in range(6):
+    z = 10 + layer*20
+    for k in (-1, 1):
+        if layer % 2 == 0:
+            b = cq.Workplane('XY').box(80, 38, 20).translate((300, 600 + k*20, z))
+        else:
+            b = cq.Workplane('XY').box(38, 80, 20).translate((300 + k*20, 600, z))
+        blocks.append(b)
+
+parts = {'bench': bench, 'pivot': pivot, 'lever': lever, 'bucket': bucket,
+         'ramp1': ramp1, 'ramp2': ramp2, 'steel_ball': steel_ball, 'glass_marble': glass_marble,
+         'slope': slope, 'gate': gate, 'car': car}
+for i, b in enumerate(blocks):
+    parts['block_%d' % (i+1)] = b
+for n, s in parts.items():
+    cq.exporters.export(s, OUT + '/' + n + '.stl')

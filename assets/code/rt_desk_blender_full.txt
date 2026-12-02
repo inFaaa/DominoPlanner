@@ -1,0 +1,409 @@
+import bpy, bmesh, math, os, sys
+from mathutils import Vector, Matrix
+
+argv = sys.argv
+if '--' in argv:
+    argv = argv[argv.index('--') + 1:]
+else:
+    argv = argv[1:]
+OUT = argv[0] if argv else os.getcwd()
+os.makedirs(OUT, exist_ok=True)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_EEVEE'
+try:
+    scene.eevee.taa_render_samples = 16
+except Exception:
+    pass
+scene.render.resolution_x = 832
+scene.render.resolution_y = 448
+scene.render.resolution_percentage = 100
+scene.render.fps = 24
+scene.frame_start = 1
+scene.frame_end = 120
+scene.render.image_settings.file_format = 'PNG'
+try:
+    bpy.context.preferences.edit.keyframe_new_interpolation_type = 'LINEAR'
+except Exception:
+    pass
+
+# ---------------- materials ----------------
+def make_mat(name, color, rough=0.5, metal=0.0):
+    m = bpy.data.materials.new(name)
+    try:
+        m.use_nodes = True
+    except Exception:
+        pass
+    b = m.node_tree.nodes.get('Principled BSDF')
+    if b:
+        b.inputs['Base Color'].default_value = (color[0], color[1], color[2], 1.0)
+        b.inputs['Roughness'].default_value = rough
+        b.inputs['Metallic'].default_value = metal
+    return m
+
+def wood_mat(name, c1, c2, scale):
+    m = make_mat(name, c1, 0.55)
+    nt = m.node_tree
+    b = nt.nodes.get('Principled BSDF')
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    mp = nt.nodes.new('ShaderNodeMapping')
+    mp.inputs['Scale'].default_value = scale
+    nz = nt.nodes.new('ShaderNodeTexNoise')
+    nz.inputs['Scale'].default_value = 3.0
+    nz.inputs['Detail'].default_value = 6.0
+    cr = nt.nodes.new('ShaderNodeValToRGB')
+    cr.color_ramp.elements[0].color = (c1[0], c1[1], c1[2], 1.0)
+    cr.color_ramp.elements[1].color = (c2[0], c2[1], c2[2], 1.0)
+    nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
+    nt.links.new(mp.outputs['Vector'], nz.inputs['Vector'])
+    nt.links.new(nz.outputs['Fac'], cr.inputs['Fac'])
+    nt.links.new(cr.outputs['Color'], b.inputs['Base Color'])
+    return m
+
+M_DESK = wood_mat('Desk', (0.25, 0.12, 0.05), (0.45, 0.25, 0.11), (2.0, 25.0, 2.0))
+M_RULER = wood_mat('RulerWood', (0.75, 0.6, 0.38), (0.85, 0.7, 0.48), (2.0, 40.0, 2.0))
+M_WALL = make_mat('Wall', (0.78, 0.74, 0.68), 0.9)
+M_FLOOR = make_mat('Floor', (0.3, 0.28, 0.26), 0.8)
+M_CAR = make_mat('CarRed', (0.8, 0.06, 0.04), 0.35)
+M_TIRE = make_mat('Tire', (0.03, 0.03, 0.03), 0.8)
+M_PENCIL = make_mat('Pencil', (0.95, 0.75, 0.08), 0.5)
+M_BALL = make_mat('Ball', (1.0, 0.38, 0.02), 0.4)
+M_CUP = make_mat('Cup', (0.93, 0.92, 0.88), 0.7)
+BOOK_COLS = [(0.1, 0.2, 0.55), (0.55, 0.08, 0.1), (0.1, 0.42, 0.2), (0.45, 0.3, 0.1), (0.35, 0.12, 0.45)]
+
+coll = scene.collection
+
+def new_obj(name, bm, mats):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats:
+        me.materials.append(m)
+    ob = bpy.data.objects.new(name, me)
+    coll.objects.link(ob)
+    return ob
+
+def cube_into(bm, center, dims, mi=0):
+    M = Matrix.Translation(Vector(center)) @ Matrix.Diagonal(Vector((dims[0], dims[1], dims[2], 1.0)))
+    res = bmesh.ops.create_cube(bm, size=1.0, matrix=M)
+    for v in res['verts']:
+        for f in v.link_faces:
+            f.material_index = mi
+
+def box(name, dims, loc, mat, rot=(0, 0, 0)):
+    bm = bmesh.new()
+    cube_into(bm, (0, 0, 0), dims)
+    ob = new_obj(name, bm, [mat])
+    ob.location = loc
+    ob.rotation_euler = rot
+    return ob
+
+# ---------------- static environment ----------------
+desk = box('Desk', (2.4, 1.0, 0.05), (0.1, 0, -0.025), M_DESK)
+wall = box('Wall', (6.0, 0.05, 4.0), (0, 0.9, 0.8), M_WALL)
+floor = box('Floor', (8.0, 8.0, 0.05), (0, 0, -0.78), M_FLOOR)
+
+# ---------------- car ----------------
+bm = bmesh.new()
+cube_into(bm, (0, 0, 0.002), (0.10, 0.05, 0.03), 0)
+cube_into(bm, (-0.012, 0, 0.0295), (0.05, 0.045, 0.025), 0)
+for wx in (-0.032, 0.032):
+    for wy in (-0.027, 0.027):
+        M = Matrix.Translation(Vector((wx, wy, -0.012))) @ Matrix.Rotation(math.pi / 2, 4, 'X')
+        res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=16, radius1=0.013, radius2=0.013, depth=0.012, matrix=M)
+        for v in res['verts']:
+            for f in v.link_faces:
+                f.material_index = 1
+car = new_obj('ToyCar', bm, [M_CAR, M_TIRE])
+CAR_Z = 0.0255
+car.location = (-0.70, 0.0, CAR_Z)
+
+# ---------------- books ----------------
+BH, BT, BD = 0.24, 0.035, 0.15
+book_x = [-0.40 + i * 0.14 for i in range(5)]
+books = []
+for i, bx in enumerate(book_x):
+    m = make_mat('Book%d' % i, BOOK_COLS[i], 0.6)
+    books.append(box('Book%d' % (i + 1), (BT, BD, BH), (bx, 0.0, BH / 2 + 0.0003), m))
+
+# ---------------- pencil + ruler + ball (lever along +X, in book fall path) ----------------
+PX = 0.46          # fulcrum x
+A_R = 0.13         # raised arm length (toward books)
+A_B = 0.11         # ball arm length (away from books)
+RL = A_R + A_B
+RW, RT = 0.03, 0.004
+PR = 0.018
+ap = PR * math.cos(math.pi / 6)
+bm = bmesh.new()
+M = Matrix.Rotation(math.pi / 2, 4, 'X')
+bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=6, radius1=PR, radius2=PR, depth=0.16, matrix=M)
+pencil = new_obj('Pencil', bm, [M_PENCIL])
+pencil.location = (PX, 0.0, ap + 0.0002)
+hp = 2 * ap + 0.0002
+PIV = Vector((PX, 0.0, hp))
+
+# start: ball end on desk, book end raised. end: book end on desk, ball end raised
+TH0 = math.asin((hp - 0.0005) / A_B)
+TH1 = -math.asin((hp - 0.0005) / A_R)
+
+def lever_axes(a):
+    U = Vector((math.cos(a), 0.0, -math.sin(a)))
+    N = Vector((math.sin(a), 0.0, math.cos(a)))
+    return U, N
+
+def ruler_pose(a):
+    U, N = lever_axes(a)
+    c = PIV + ((A_B - A_R) / 2.0) * U + (RT / 2.0) * N
+    return c, (0.0, a, 0.0)
+
+BR = 0.024
+BALL_D = A_B - 0.03
+
+def ball_on_ruler(a):
+    U, N = lever_axes(a)
+    return PIV + BALL_D * U + (RT + BR + 0.0005) * N
+
+rc0, rr0 = ruler_pose(TH0)
+ruler = box('Ruler', (RL, RW, RT), tuple(rc0), M_RULER, rot=rr0)
+
+ball_rest = ball_on_ruler(TH0)
+bm = bmesh.new()
+bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=BR)
+for f in bm.faces:
+    f.smooth = True
+ball = new_obj('PingPongBall', bm, [M_BALL])
+ball.location = ball_rest
+
+# ---------------- cup ----------------
+CUP_H, CR_B, CR_T, CW = 0.09, 0.034, 0.046, 0.003
+seg = 32
+verts = []
+for ring in range(4):
+    for k in range(seg):
+        a = 2 * math.pi * k / seg
+        if ring == 0:
+            r, z = CR_B, 0.0
+        elif ring == 1:
+            r, z = CR_T, CUP_H
+        elif ring == 2:
+            r, z = CR_T - CW, CUP_H
+        else:
+            r, z = CR_B - CW, CW
+        verts.append((r * math.cos(a), r * math.sin(a), z))
+verts.append((0, 0, 0.0))
+verts.append((0, 0, CW))
+c0 = len(verts) - 2
+c1 = len(verts) - 1
+faces = []
+for ring in range(3):
+    for k in range(seg):
+        k2 = (k + 1) % seg
+        faces.append((ring * seg + k, ring * seg + k2, (ring + 1) * seg + k2, (ring + 1) * seg + k))
+for k in range(seg):
+    k2 = (k + 1) % seg
+    faces.append((c0, k2, k))
+    faces.append((c1, 3 * seg + k, 3 * seg + k2))
+cme = bpy.data.meshes.new('Cup')
+cme.from_pydata(verts, [], faces)
+cme.update()
+bm = bmesh.new()
+bm.from_mesh(cme)
+bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+bm.to_mesh(cme)
+bm.free()
+cme.materials.append(M_CUP)
+cup = bpy.data.objects.new('PaperCup', cme)
+coll.objects.link(cup)
+CUP_X = 0.92
+cup.location = (CUP_X, 0.0, 0.0)
+
+# ---------------- rigid bodies ----------------
+if scene.rigidbody_world is None:
+    bpy.ops.rigidbody.world_add()
+rbw = scene.rigidbody_world
+rbw.point_cache.frame_start = 1
+rbw.point_cache.frame_end = 120
+try:
+    rbw.substeps_per_frame = 30
+    rbw.solver_iterations = 30
+except Exception:
+    pass
+
+def add_rb(ob, typ, shape, mass=1.0, fric=0.5, rest=0.1, margin=0.001):
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.rigidbody.object_add()
+    rb = ob.rigid_body
+    rb.type = typ
+    rb.collision_shape = shape
+    if typ == 'ACTIVE':
+        rb.mass = mass
+    rb.friction = fric
+    rb.restitution = rest
+    rb.use_margin = True
+    rb.collision_margin = margin
+    return rb
+
+add_rb(desk, 'PASSIVE', 'BOX', fric=0.8, rest=0.2, margin=0.0005)
+add_rb(cup, 'PASSIVE', 'MESH', fric=0.7, rest=0.1, margin=0.0003)
+cup.rigid_body.mesh_source = 'BASE'
+cup.rigid_body.kinematic = True
+add_rb(car, 'ACTIVE', 'CONVEX_HULL', mass=0.15, fric=0.8, rest=0.05, margin=0.0005)
+for b in books:
+    add_rb(b, 'ACTIVE', 'BOX', mass=0.4, fric=0.6, rest=0.05, margin=0.0003)
+    b.rigid_body.linear_damping = 0.05
+    b.rigid_body.angular_damping = 0.05
+# pencil: static fulcrum; ruler: animated rigid body pivoting about the pencil top
+add_rb(pencil, 'PASSIVE', 'CONVEX_HULL', fric=0.9, rest=0.05, margin=0.0001)
+add_rb(ruler, 'ACTIVE', 'BOX', mass=0.04, fric=0.8, rest=0.05, margin=0.0001)
+ruler.rigid_body.kinematic = True
+# ball: keyframed (rests on low end, then ballistic launch into the cup)
+rb_objs = [desk, cup, car, pencil, ruler] + books
+
+# car drive: kinematic, driven forward, then released
+car.rigid_body.kinematic = True
+for f, x in ((1, -0.70), (30, -0.4685), (38, -0.435), (45, -0.435)):
+    car.location = (x, 0.0, CAR_Z)
+    car.keyframe_insert('location', frame=f)
+car.keyframe_insert('rigid_body.kinematic', frame=1)
+car.keyframe_insert('rigid_body.kinematic', frame=45)
+car.rigid_body.kinematic = False
+car.keyframe_insert('rigid_body.kinematic', frame=46)
+car.rigid_body.kinematic = True
+
+def reset_sim():
+    for o in rb_objs:
+        o.rigid_body.friction = o.rigid_body.friction
+    cup.rigid_body.collision_margin = cup.rigid_body.collision_margin
+    rbw.point_cache.frame_end = 120
+    scene.frame_set(1)
+
+# raised ruler tip (top surface) in the start pose
+U0, N0 = lever_axes(TH0)
+TIP = PIV - A_R * U0 + RT * N0
+
+def run_sim():
+    reset_sim()
+    dist = {}
+    b5 = books[4]
+    for f in range(1, 121):
+        scene.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        mw = b5.evaluated_get(dg).matrix_world
+        n = (mw.to_3x3() @ Vector((1.0, 0.0, 0.0))).normalized()
+        p = mw @ Vector((BT / 2.0, 0.0, 0.0))
+        tilt = math.acos(max(-1.0, min(1.0, (mw.to_3x3() @ Vector((0, 0, 1))).normalized().z)))
+        dist[f] = ((TIP - p).dot(n), tilt)
+    return dist
+
+# pre-sim with the ruler held raised: find the frame the fifth book reaches the raised end
+dist = run_sim()
+impact = None
+for f in range(30, 121):
+    d, tilt = dist[f]
+    if tilt > 0.3 and d < 0.004:
+        impact = f
+        break
+if impact is None:
+    impact = 72
+impact = min(impact, 100)
+
+# ruler snap: held raised until impact, then pivots on the pencil so the far end rises
+SNAP = 3
+for f in (1, impact):
+    c, r = ruler_pose(TH0)
+    ruler.location = c
+    ruler.rotation_euler = r
+    ruler.keyframe_insert('location', frame=f)
+    ruler.keyframe_insert('rotation_euler', frame=f)
+for k in range(1, SNAP + 1):
+    a = TH0 + (TH1 - TH0) * (k / SNAP)
+    c, r = ruler_pose(a)
+    ruler.location = c
+    ruler.rotation_euler = r
+    ruler.keyframe_insert('location', frame=impact + k)
+    ruler.keyframe_insert('rotation_euler', frame=impact + k)
+
+# ball: rides the rising end, then ballistic arc over the rim into the cup
+G = 9.81
+FPS = 24.0
+ball.location = ball_rest
+ball.keyframe_insert('location', frame=1)
+ball.keyframe_insert('location', frame=impact)
+for k in range(1, SNAP + 1):
+    a = TH0 + (TH1 - TH0) * (k / SNAP)
+    ball.location = ball_on_ruler(a)
+    ball.keyframe_insert('location', frame=impact + k)
+L0 = impact + SNAP
+start = ball_on_ruler(TH1)
+T_FLIGHT = 0.5
+NF = int(round(T_FLIGHT * FPS))
+x0, z0 = start.x, start.z
+z1 = CW + BR + 0.0005
+vz = (z1 - z0 + 0.5 * G * T_FLIGHT * T_FLIGHT) / T_FLIGHT
+for k in range(1, NF + 1):
+    t = k / FPS
+    x = x0 + (CUP_X - x0) * (t / T_FLIGHT)
+    z = z0 + vz * t - 0.5 * G * t * t
+    if k == NF:
+        x, z = CUP_X, z1
+    ball.location = (x, 0.0, max(z, z1))
+    ball.keyframe_insert('location', frame=L0 + k)
+for dk, dz in ((2, 0.014), (4, 0.0), (5, 0.004), (6, 0.0)):
+    ball.location = (CUP_X, 0.0, z1 + dz)
+    ball.keyframe_insert('location', frame=L0 + NF + dk)
+for ob in (ball, ruler):
+    try:
+        for fc in ob.animation_data.action.fcurves:
+            for kp in fc.keyframe_points:
+                kp.interpolation = 'LINEAR'
+    except Exception:
+        pass
+
+# ---------------- world, lights, camera ----------------
+world = bpy.data.worlds.new('World')
+scene.world = world
+try:
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get('Background')
+    if bg:
+        bg.inputs['Color'].default_value = (0.55, 0.55, 0.58, 1.0)
+        bg.inputs['Strength'].default_value = 0.6
+except Exception:
+    pass
+
+sun_d = bpy.data.lights.new('Sun', 'SUN')
+sun_d.energy = 2.5
+sun_d.color = (1.0, 0.96, 0.9)
+sun = bpy.data.objects.new('Sun', sun_d)
+coll.objects.link(sun)
+sun.rotation_euler = (math.radians(50), math.radians(15), math.radians(30))
+area_d = bpy.data.lights.new('Area', 'AREA')
+area_d.energy = 250.0
+if area_d.type == 'AREA':
+    area_d.size = 2.0
+area = bpy.data.objects.new('Area', area_d)
+coll.objects.link(area)
+area.location = (-0.8, -1.2, 1.8)
+dirv = Vector((0, 0, 0.1)) - area.location
+area.rotation_euler = dirv.to_track_quat('-Z', 'Y').to_euler()
+
+cam_d = bpy.data.cameras.new('Cam')
+cam_d.lens = 32
+cam = bpy.data.objects.new('Cam', cam_d)
+coll.objects.link(cam)
+cam.location = (0.55, -2.3, 0.95)
+target = Vector((0.12, 0.0, 0.15))
+cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
+scene.camera = cam
+
+# ---------------- final simulation + render ----------------
+reset_sim()
+for f in range(1, 121):
+    scene.frame_set(f)
+    scene.render.filepath = os.path.join(OUT, 'frame_%04d.png' % f)
+    bpy.ops.render.render(write_still=True)
+
+print('OK')

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dominochainbench"
+version = "1.0.0"
+description = "DominoChainBench: multistage causal chains in generated videos"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy", "opencv-python", "openai"]
+
+[project.optional-dependencies]
+contact = ["torch", "transformers"]
+
+[project.scripts]
+dominochainbench = "dominochainbench.cli:main"
+
+[tool.setuptools]
+packages = ["dominochainbench"]
+
+[tool.setuptools.package-data]
+dominochainbench = ["tasks.jsonl"]

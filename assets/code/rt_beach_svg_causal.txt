@@ -1,0 +1,682 @@
+(function () {
+  var W = 832,
+    H = 448,
+    S = 1.25,
+    TH = 7,
+    HT = 40,
+    WD = 18,
+    RC = 14;
+  var cv, ctx;
+  function P(x, y, z) {
+    return [416 + S * (x + 125 + 0.35 * z), 300 + S * (0.45 * z - y)];
+  }
+  function dune(x) {
+    var d = x + 340;
+    return Math.abs(d) < 100 ? 30 * (1 + Math.cos((Math.PI * d) / 100)) : 0;
+  }
+  function dduneF(x) {
+    var d = x + 340;
+    return Math.abs(d) < 100 ? -0.3 * Math.PI * Math.sin((Math.PI * d) / 100) : 0;
+  }
+  var PAL = [
+    "#c8323c",
+    "#2a8c8c",
+    "#e6b422",
+    "#3a5fb0",
+    "#e07b2a",
+    "#7a3e9d",
+    "#2f9e55",
+  ];
+  var doms = [];
+  var J = { x: -225 + 22 * 6, z: 0 };
+  var i, j;
+  for (i = 0; i < 7; i++)
+    doms.push({
+      x: -225 + 22 * i,
+      z: 0,
+      ux: 1,
+      uz: 0,
+      T: 1.3 + 0.2367 * i,
+      D: i < 6 ? 0.2367 : 0.16,
+    });
+  var uL = [Math.cos(Math.PI / 6), -0.5],
+    uR = [Math.cos(Math.PI / 6), 0.5];
+  for (j = 0; j < 6; j++) {
+    var s = 20 + 24 * j;
+    doms.push({
+      x: J.x + uL[0] * s,
+      z: J.z + uL[1] * s,
+      ux: uL[0],
+      uz: uL[1],
+      T: 2.88 + 0.204 * j,
+      D: j < 5 ? 0.204 : 0.2,
+    });
+  }
+  for (j = 0; j < 6; j++) {
+    var s2 = 20 + 28 * j;
+    doms.push({
+      x: J.x + uR[0] * s2,
+      z: J.z + uR[1] * s2,
+      ux: uR[0],
+      uz: uR[1],
+      T: 2.88 + 0.26 * j,
+      D: j < 5 ? 0.26 : 0.22,
+    });
+  }
+  function nextOf(k) {
+    if (k < 6) return { type: "d", n: [k + 1], d: 22 };
+    if (k == 6) return { type: "d", n: [7, 13], d: 17.3 };
+    if (k < 12) return { type: "d", n: [k + 1], d: 24 };
+    if (k == 12) return { type: "b" };
+    if (k < 18) return { type: "d", n: [k + 1], d: 28 };
+    return { type: "s" };
+  }
+  function solve(fn) {
+    var lo = 0,
+      hi = Math.PI / 2;
+    if (fn(hi) <= 0) return hi;
+    if (fn(0) >= 0) return 0;
+    for (var q = 0; q < 40; q++) {
+      var m = (lo + hi) / 2;
+      if (fn(m) > 0) hi = m;
+      else lo = m;
+    }
+    return (lo + hi) / 2;
+  }
+  function contact(d, ph) {
+    return solve(function (th) {
+      return (
+        TH / 2 +
+        HT * Math.sin(th) -
+        (d + TH / 2 - TH * Math.cos(ph) + HT * Math.cos(th) * Math.sin(ph))
+      );
+    });
+  }
+  function stickLimit(ps) {
+    if (ps > 1.5) return Math.PI / 2;
+    var tn = Math.tan(ps);
+    return solve(function (th) {
+      return TH / 2 + HT * Math.sin(th) - (30.8 + HT * Math.cos(th) * tn);
+    });
+  }
+  var d12 = doms[12],
+    d18 = doms[18];
+  var bellA = { x: d12.x + d12.ux * 37.9, z: d12.z + d12.uz * 37.9 };
+  var stickB = { x: d18.x + d18.ux * 31.6, z: d18.z + d18.uz * 31.6 };
+  for (i = 0; i < 19; i++) {
+    var nx = nextOf(i),
+      l0;
+    if (nx.type == "d") l0 = contact(nx.d, 0);
+    else if (nx.type == "b") l0 = 0.7;
+    else l0 = stickLimit(0);
+    doms[i].c = l0 / (doms[i].D * doms[i].D);
+    doms[i].col = PAL[i % 7];
+  }
+  function psiS(t) {
+    var u = t - 4.4;
+    if (u <= 0) return 0;
+    return Math.min(Math.PI / 2, 0.4 * u + 5 * u * u);
+  }
+  function psiB(t) {
+    var u = t - 4.1;
+    if (u <= 0) return 0;
+    return 0.3 * Math.exp(-1.1 * u) * Math.abs(Math.sin(((2 * Math.PI) / 1.2) * u));
+  }
+  var VV = [-0.35, 0.45, 1];
+  var LG = (function () {
+    var a = [-0.3, 0.8, -0.5],
+      l = Math.hypot(a[0], a[1], a[2]);
+    return [a[0] / l, a[1] / l, a[2] / l];
+  })();
+  function hexToRgb(h) {
+    return [
+      parseInt(h.substr(1, 2), 16),
+      parseInt(h.substr(3, 2), 16),
+      parseInt(h.substr(5, 2), 16),
+    ];
+  }
+  function shade(col, f) {
+    var c = hexToRgb(col);
+    return (
+      "rgb(" +
+      Math.min(255, Math.round(c[0] * f + 18)) +
+      "," +
+      Math.min(255, Math.round(c[1] * f + 8)) +
+      "," +
+      Math.min(255, Math.round(c[2] * f)) +
+      ")"
+    );
+  }
+  function boxPts(b, th) {
+    var pts = [],
+      ux = b.ux,
+      uz = b.uz,
+      vx = -uz,
+      vz = ux,
+      t = b.th,
+      w = b.wd,
+      h = b.ht;
+    function loc(a, bb, y) {
+      var ap = t / 2 + (a - t / 2) * Math.cos(th) + y * Math.sin(th);
+      var yp = -(a - t / 2) * Math.sin(th) + y * Math.cos(th);
+      return [b.x + ux * ap + vx * bb, yp, b.z + uz * ap + vz * bb];
+    }
+    for (var ai = 0; ai < 2; ai++)
+      for (var bi = 0; bi < 2; bi++)
+        for (var yi = 0; yi < 2; yi++)
+          pts.push(loc(ai ? t / 2 : -t / 2, bi ? w / 2 : -w / 2, yi ? h : 0));
+    return { pts: pts, loc: loc };
+  }
+  var FACES = [
+    [0, 1, 3, 2],
+    [4, 5, 7, 6],
+    [0, 1, 5, 4],
+    [2, 3, 7, 6],
+    [0, 2, 6, 4],
+    [1, 3, 7, 5],
+  ];
+  function drawBox(b, th, col, pips) {
+    var bp = boxPts(b, th),
+      pts = bp.pts;
+    var c = [0, 0, 0];
+    pts.forEach(function (p) {
+      c[0] += p[0] / 8;
+      c[1] += p[1] / 8;
+      c[2] += p[2] / 8;
+    });
+    for (var f = 0; f < 6; f++) {
+      var fc = [0, 0, 0];
+      FACES[f].forEach(function (k) {
+        fc[0] += pts[k][0] / 4;
+        fc[1] += pts[k][1] / 4;
+        fc[2] += pts[k][2] / 4;
+      });
+      var n = [fc[0] - c[0], fc[1] - c[1], fc[2] - c[2]];
+      var nl = Math.hypot(n[0], n[1], n[2]) || 1;
+      n = [n[0] / nl, n[1] / nl, n[2] / nl];
+      if (n[0] * VV[0] + n[1] * VV[1] + n[2] * VV[2] <= 0.001) continue;
+      var br = 0.55 + 0.5 * Math.max(0, n[0] * LG[0] + n[1] * LG[1] + n[2] * LG[2]);
+      ctx.beginPath();
+      FACES[f].forEach(function (k, q) {
+        var s = P(pts[k][0], pts[k][1], pts[k][2]);
+        if (q) ctx.lineTo(s[0], s[1]);
+        else ctx.moveTo(s[0], s[1]);
+      });
+      ctx.closePath();
+      ctx.fillStyle = shade(col, br);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(40,20,10,0.5)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      if (pips && f < 2) {
+        var a = f ? b.th / 2 + 0.01 : -b.th / 2 - 0.01;
+        var m1 = P.apply(null, bp.loc(a, -b.wd / 2 + 1.5, b.ht / 2)),
+          m2 = P.apply(null, bp.loc(a, b.wd / 2 - 1.5, b.ht / 2));
+        ctx.strokeStyle = "rgba(255,245,225,0.9)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(m1[0], m1[1]);
+        ctx.lineTo(m2[0], m2[1]);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,248,230,0.95)";
+        [
+          [0, HT * 0.25],
+          [0, HT * 0.75],
+          [-4, HT * 0.8],
+          [4, HT * 0.2],
+        ].forEach(function (pp) {
+          var s = P.apply(null, bp.loc(a, pp[0], pp[1]));
+          ctx.beginPath();
+          ctx.arc(s[0], s[1], 1.5, 0, 7);
+          ctx.fill();
+        });
+      }
+    }
+  }
+  function hull(p) {
+    p = p.slice().sort(function (a, b) {
+      return a[0] - b[0] || a[1] - b[1];
+    });
+    function cr(o, a, b) {
+      return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    }
+    var lo = [],
+      up = [];
+    p.forEach(function (q) {
+      while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0)
+        lo.pop();
+      lo.push(q);
+    });
+    for (var k = p.length - 1; k >= 0; k--) {
+      var q = p[k];
+      while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0)
+        up.pop();
+      up.push(q);
+    }
+    up.pop();
+    lo.pop();
+    return lo.concat(up);
+  }
+  function boxShadow(b, th) {
+    var pts = boxPts(b, th).pts.map(function (p) {
+      return P(p[0] + p[1] * 0.1, 0, p[2] + p[1] * 0.6);
+    });
+    var hp = hull(pts);
+    ctx.beginPath();
+    hp.forEach(function (s, q) {
+      if (q) ctx.lineTo(s[0], s[1]);
+      else ctx.moveTo(s[0], s[1]);
+    });
+    ctx.closePath();
+    ctx.fillStyle = "rgba(60,25,20,0.28)";
+    ctx.fill();
+  }
+  function bg() {
+    var g = ctx.createLinearGradient(0, 0, 0, 170);
+    g.addColorStop(0, "#2c2a5e");
+    g.addColorStop(0.45, "#9a4a6a");
+    g.addColorStop(0.8, "#ef7e4a");
+    g.addColorStop(1, "#ffc77a");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, 170);
+    var sg = ctx.createRadialGradient(300, 160, 5, 300, 160, 120);
+    sg.addColorStop(0, "rgba(255,240,180,0.9)");
+    sg.addColorStop(1, "rgba(255,200,120,0)");
+    ctx.fillStyle = sg;
+    ctx.fillRect(150, 40, 300, 130);
+    ctx.fillStyle = "#fff0b8";
+    ctx.beginPath();
+    ctx.arc(300, 163, 28, 0, 7);
+    ctx.fill();
+    var sea = ctx.createLinearGradient(0, 165, 0, 210);
+    sea.addColorStop(0, "#c86a5a");
+    sea.addColorStop(1, "#6a5a7a");
+    ctx.fillStyle = sea;
+    ctx.fillRect(0, 165, W, 45);
+    ctx.strokeStyle = "rgba(255,220,160,0.6)";
+    ctx.lineWidth = 1.5;
+    for (var k = 0; k < 14; k++) {
+      var y = 170 + k * 3;
+      var w = 60 - k * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(300 - w + Math.sin(k * 2.1) * 8, y);
+      ctx.lineTo(300 + w + Math.sin(k * 1.3) * 8, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255,250,240,0.7)";
+    ctx.fillRect(0, 207, W, 3);
+    var sd = ctx.createLinearGradient(0, 210, 0, H);
+    sd.addColorStop(0, "#a8705e");
+    sd.addColorStop(0.3, "#b87c5a");
+    sd.addColorStop(1, "#8e5a40");
+    ctx.fillStyle = sd;
+    ctx.fillRect(0, 210, W, H - 210);
+    var rg = ctx.createRadialGradient(300, 240, 5, 300, 260, 160);
+    rg.addColorStop(0, "rgba(255,210,150,0.45)");
+    rg.addColorStop(1, "rgba(255,210,150,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(100, 210, 400, 200);
+    ctx.strokeStyle = "rgba(255,230,200,0.12)";
+    ctx.lineWidth = 1;
+    for (k = 0; k < 18; k++) {
+      var yy = 220 + k * 13;
+      ctx.beginPath();
+      for (var x = 0; x <= W; x += 16) {
+        var v = yy + Math.sin(x * 0.02 + k * 1.7) * 3;
+        if (x) ctx.lineTo(x, v);
+        else ctx.moveTo(x, v);
+      }
+      ctx.stroke();
+    }
+  }
+  function drawDune() {
+    for (var z = -100; z <= 100; z += 6) {
+      var g = Math.exp(-(z / 55) * (z / 55));
+      ctx.beginPath();
+      var s = P(-460, 0, z);
+      ctx.moveTo(s[0], s[1]);
+      for (var x = -460; x <= -230; x += 4) {
+        s = P(x, dune(x) * g, z);
+        ctx.lineTo(s[0], s[1]);
+      }
+      s = P(-230, 0, z);
+      ctx.lineTo(s[0], s[1]);
+      ctx.closePath();
+      var f = 0.5 + (0.5 * (z + 100)) / 200;
+      var r = Math.round(205 - 30 * f),
+        gg = Math.round(150 - 28 * f),
+        b = Math.round(105 - 25 * f);
+      ctx.fillStyle = "rgb(" + r + "," + gg + "," + b + ")";
+      ctx.fill();
+    }
+  }
+  function drawCoconut(cx, cy, rot) {
+    var c = P(cx, cy, 0),
+      R = RC * S;
+    var gr = ctx.createRadialGradient(c[0] - R * 0.4, c[1] - R * 0.4, 2, c[0], c[1], R);
+    gr.addColorStop(0, "#9a6a3a");
+    gr.addColorStop(1, "#3e2412");
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.arc(c[0], c[1], R, 0, 7);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(c[0], c[1]);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, 7);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(30,15,5,0.6)";
+    ctx.lineWidth = 1;
+    for (var k = -3; k <= 3; k++) {
+      ctx.beginPath();
+      ctx.moveTo(-R, k * 4);
+      ctx.quadraticCurveTo(0, k * 4 + 5, R, k * 4);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#1a0c04";
+    [
+      [0.45, -0.15],
+      [0.62, 0.1],
+      [0.38, 0.2],
+    ].forEach(function (e) {
+      ctx.beginPath();
+      ctx.arc(e[0] * R, e[1] * R, 2, 0, 7);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+  function drawStand(front) {
+    var vx = -uL[1],
+      vz = uL[0];
+    var sgn = front ? 1 : -1;
+    var px = bellA.x + vx * 24 * sgn,
+      pz = bellA.z + vz * 24 * sgn;
+    var a = P(px, 0, pz),
+      b = P(px + 2, 32, pz),
+      c = P(px, 62, pz);
+    ctx.strokeStyle = "#7d6e60";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.quadraticCurveTo(b[0], b[1], c[0], c[1]);
+    ctx.stroke();
+    ctx.strokeStyle = "#b5a592";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  function drawCrossbar() {
+    var vx = -uL[1],
+      vz = uL[0];
+    var a = P(bellA.x - vx * 28, 60, bellA.z - vz * 28),
+      b = P(bellA.x + vx * 28, 60, bellA.z + vz * 28);
+    ctx.strokeStyle = "#8a7a68";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    ctx.strokeStyle = "#c2b29e";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+  function drawBell(ps) {
+    var ux = uL[0],
+      uz = uL[1];
+    var top = P(
+      bellA.x + ux * 10 * Math.sin(ps),
+      56 - 10 * Math.cos(ps),
+      bellA.z + uz * 10 * Math.sin(ps),
+    );
+    var rim = P(
+      bellA.x + ux * 52 * Math.sin(ps),
+      56 - 52 * Math.cos(ps),
+      bellA.z + uz * 52 * Math.sin(ps),
+    );
+    var piv = P(bellA.x, 56, bellA.z),
+      cb = P(bellA.x, 60, bellA.z);
+    ctx.strokeStyle = "#4a3020";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cb[0], cb[1]);
+    ctx.lineTo(piv[0], piv[1]);
+    ctx.lineTo(top[0], top[1]);
+    ctx.stroke();
+    var ex = rim[0] - top[0],
+      ey = rim[1] - top[1],
+      L = Math.hypot(ex, ey);
+    ex /= L;
+    ey /= L;
+    var nx = -ey,
+      ny = ex;
+    var wt = 6 * S,
+      wr = 13 * S;
+    var mx = (top[0] + rim[0]) / 2,
+      my = (top[1] + rim[1]) / 2;
+    var gr = ctx.createLinearGradient(
+      mx - nx * wr,
+      my - ny * wr,
+      mx + nx * wr,
+      my + ny * wr,
+    );
+    gr.addColorStop(0, "#7a5a1a");
+    gr.addColorStop(0.35, "#f4d27a");
+    gr.addColorStop(1, "#8a6420");
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.moveTo(top[0] + nx * wt, top[1] + ny * wt);
+    ctx.quadraticCurveTo(
+      mx + nx * wt * 1.1,
+      my + ny * wt * 1.1,
+      rim[0] + nx * wr,
+      rim[1] + ny * wr,
+    );
+    ctx.quadraticCurveTo(
+      rim[0] + ex * 5,
+      rim[1] + ey * 5,
+      rim[0] - nx * wr,
+      rim[1] - ny * wr,
+    );
+    ctx.quadraticCurveTo(
+      mx - nx * wt * 1.1,
+      my - ny * wt * 1.1,
+      top[0] - nx * wt,
+      top[1] - ny * wt,
+    );
+    ctx.quadraticCurveTo(
+      top[0] - ex * 5,
+      top[1] - ey * 5,
+      top[0] + nx * wt,
+      top[1] + ny * wt,
+    );
+    ctx.fill();
+    ctx.strokeStyle = "#5a3e10";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#3a2a10";
+    ctx.beginPath();
+    ctx.arc(rim[0] + ex * 2, rim[1] + ey * 2, 2.5, 0, 7);
+    ctx.fill();
+  }
+  function drawStick(ps) {
+    var ux = uR[0],
+      uz = uR[1],
+      vx = -uz,
+      vz = ux,
+      Ls = 70;
+    function pt(s, off, dy) {
+      return P(
+        stickB.x + ux * Ls * s * Math.sin(ps) + vx * off,
+        Ls * s * Math.cos(ps) + (dy || 0) * Math.cos(ps),
+        stickB.z + uz * Ls * s * Math.sin(ps) + vz * off,
+      );
+    }
+    var m = P(stickB.x, 0, stickB.z);
+    ctx.fillStyle = "rgba(120,70,45,0.6)";
+    ctx.beginPath();
+    ctx.ellipse(m[0], m[1], 5, 2, 0, 0, 7);
+    ctx.fill();
+    var a = pt(0, 0),
+      b = pt(1, 0);
+    ctx.strokeStyle = "#d8c090";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    var f1 = pt(0.97, 0),
+      f2 = pt(0.7, 0),
+      f3 = pt(0.84, 24, -2);
+    ctx.fillStyle = "#f5f0e6";
+    ctx.beginPath();
+    ctx.moveTo(f1[0], f1[1]);
+    ctx.lineTo(f3[0], f3[1]);
+    ctx.lineTo(f2[0], f2[1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#d03a30";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    var f4 = pt(0.84, 12, -1);
+    ctx.fillStyle = "#d03a30";
+    ctx.beginPath();
+    ctx.arc(f4[0], f4[1], 2.2, 0, 7);
+    ctx.fill();
+  }
+  var castle = [
+    { x: 98, z: 62, ux: 1, uz: 0, th: 30, wd: 30, ht: 20 },
+    { x: 84, z: 48, ux: 1, uz: 0, th: 9, wd: 9, ht: 32 },
+    { x: 112, z: 48, ux: 1, uz: 0, th: 9, wd: 9, ht: 32 },
+    { x: 84, z: 76, ux: 1, uz: 0, th: 9, wd: 9, ht: 30 },
+    { x: 112, z: 76, ux: 1, uz: 0, th: 9, wd: 9, ht: 30 },
+    { x: 98, z: 62, ux: 1, uz: 0, th: 12, wd: 12, ht: 34 },
+  ];
+  function boxCenter(b) {
+    return [b.x, 0, b.z];
+  }
+  function key(x, y, z) {
+    return -0.35 * x + 0.45 * y + z;
+  }
+  window.pixelcodeSetup = function (o) {
+    cv = window.__pixelcodeCanvas;
+    cv.width = W;
+    cv.height = H;
+    ctx = cv.getContext("2d");
+  };
+  window.pixelcodeFrame = function (fi, tot) {
+    if (!ctx) {
+      cv = window.__pixelcodeCanvas;
+      cv.width = W;
+      cv.height = H;
+      ctx = cv.getContext("2d");
+    }
+    var t = (fi - 1) / 24;
+    var pS = psiS(t),
+      pB = psiB(t);
+    var ang = [];
+    for (var k = 18; k >= 0; k--) {
+      var d = doms[k],
+        tau = t - d.T;
+      var fr = tau > 0 ? Math.min(Math.PI / 2, d.c * tau * tau) : 0;
+      var nx = nextOf(k),
+        lim;
+      if (nx.type == "d") {
+        var ph = Math.PI / 2;
+        nx.n.forEach(function (q) {
+          ph = Math.min(ph, ang[q]);
+        });
+        lim = contact(nx.d, ph);
+      } else if (nx.type == "b") lim = 0.7;
+      else lim = stickLimit(pS);
+      ang[k] = Math.min(fr, lim);
+    }
+    var x0 = -330,
+      x1 = -225 - TH / 2 - RC,
+      cxp;
+    if (t < 1.3) cxp = x0 + (x1 - x0) * (t / 1.3) * (t / 1.3);
+    else cxp = x1 - 6 * Math.sin((Math.min(1, (t - 1.3) / 0.5) * Math.PI) / 2);
+    var dh = dduneF(cxp),
+      Ln = Math.sqrt(1 + dh * dh);
+    var ccx = cxp - (RC * dh) / Ln,
+      ccy = dune(cxp) + RC / Ln;
+    var rot = (cxp - x0) / RC;
+    ctx.clearRect(0, 0, W, H);
+    bg();
+    drawDune();
+    castle.forEach(function (b) {
+      boxShadow(b, 0);
+    });
+    for (k = 0; k < 19; k++) {
+      var b = doms[k];
+      boxShadow({ x: b.x, z: b.z, ux: b.ux, uz: b.uz, th: TH, wd: WD, ht: HT }, ang[k]);
+    }
+    var cs = P(ccx + 4, dune(cxp), 8);
+    ctx.fillStyle = "rgba(60,25,20,0.3)";
+    ctx.beginPath();
+    ctx.ellipse(cs[0], cs[1], RC * S, RC * S * 0.4, 0, 0, 7);
+    ctx.fill();
+    var bs = P(bellA.x + 8, 0, bellA.z + 20);
+    ctx.beginPath();
+    ctx.ellipse(bs[0], bs[1], 16, 6, 0, 0, 7);
+    ctx.fill();
+    var ss = P(stickB.x + uR[0] * 20, 0, stickB.z + 30);
+    ctx.fillStyle = "rgba(60,25,20,0.18)";
+    ctx.beginPath();
+    ctx.ellipse(ss[0], ss[1], 10, 3, 0, 0, 7);
+    ctx.fill();
+    var items = [];
+    for (k = 0; k < 19; k++)
+      (function (k) {
+        var b = doms[k];
+        items.push({
+          k: key(b.x, 0, b.z),
+          f: function () {
+            drawBox(
+              { x: b.x, z: b.z, ux: b.ux, uz: b.uz, th: TH, wd: WD, ht: HT },
+              ang[k],
+              b.col,
+              true,
+            );
+          },
+        });
+      })(k);
+    items.push({
+      k: key(ccx, 0, 0) + 0.5,
+      f: function () {
+        drawCoconut(ccx, ccy, rot);
+      },
+    });
+    items.push({
+      k: key(bellA.x, 0, bellA.z),
+      f: function () {
+        drawStand(false);
+        drawCrossbar();
+        drawBell(pB);
+        drawStand(true);
+      },
+    });
+    items.push({
+      k: key(stickB.x, 0, stickB.z),
+      f: function () {
+        drawStick(pS);
+      },
+    });
+    castle.forEach(function (b, q) {
+      items.push({
+        k: key(b.x, 0, b.z) + (q == 0 ? -0.1 : 0) + (q == 5 ? 0.2 : 0),
+        f: function () {
+          drawBox(b, 0, "#d8a878", false);
+        },
+      });
+    });
+    items.sort(function (a, b) {
+      return a.k - b.k;
+    });
+    items.forEach(function (it) {
+      it.f();
+    });
+    return true;
+  };
+})();

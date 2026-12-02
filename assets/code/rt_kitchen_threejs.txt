@@ -1,0 +1,636 @@
+(function () {
+  var W = 832,
+    H = 448,
+    renderer,
+    scene,
+    camera,
+    marble,
+    domG = [],
+    spoonG,
+    cube;
+  var G = 9.8,
+    Rm = 0.15,
+    C = { x: -2.6, y: 1.69 },
+    Rarc = 1.5,
+    psi0 = (-160 * Math.PI) / 180,
+    psiB = -Math.PI / 2;
+  var xBoardEnd = -2.25,
+    xRampEnd = -2.1;
+  var dT = 0.15,
+    dH = 0.9,
+    dW = 0.5,
+    dS = 0.5,
+    dX0 = -1.8,
+    N = 8;
+  var xContact = dX0 - dT / 2 - Rm,
+    tImpact = 1.2;
+  var P = { x: 3.4, y: 0.42 },
+    L = 1.2,
+    hT = 0.025;
+  var phi0 = Math.asin(0.3 / 1.2),
+    phi1 = -Math.asin((0.42 - hT) / 1.2);
+  var mTab = [],
+    mDt = 0.0005,
+    Tarc,
+    v1,
+    arcLen,
+    sg,
+    sImp;
+  var fTab,
+    dtF = 1 / 2000,
+    k = 12,
+    beta = Math.atan(dT / dH),
+    Delta = 0.27,
+    tDom = [],
+    tc,
+    TA = 0.04,
+    tr,
+    ws,
+    phiR,
+    alphaS,
+    T2,
+    xr,
+    yr,
+    vx,
+    vy,
+    tauB,
+    xb,
+    vImp,
+    cupX,
+    omC,
+    vb,
+    Tbn;
+  var seed = 12345;
+  function rnd() {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  }
+  function rotP(a, b, r) {
+    return [a * Math.cos(r) - b * Math.sin(r), a * Math.sin(r) + b * Math.cos(r)];
+  }
+  function overlap(A, B) {
+    var ps = [A, B];
+    for (var pi = 0; pi < 2; pi++) {
+      var p = ps[pi];
+      for (var i = 0; i < 4; i++) {
+        var a = p[i],
+          b = p[(i + 1) % 4];
+        var ax = -(b[1] - a[1]),
+          ay = b[0] - a[0];
+        var mnA = 1e9,
+          mxA = -1e9,
+          mnB = 1e9,
+          mxB = -1e9;
+        for (var j = 0; j < 4; j++) {
+          var d = A[j][0] * ax + A[j][1] * ay;
+          if (d < mnA) mnA = d;
+          if (d > mxA) mxA = d;
+          d = B[j][0] * ax + B[j][1] * ay;
+          if (d < mnB) mnB = d;
+          if (d > mxB) mxB = d;
+        }
+        if (mxA <= mnB + 1e-7 || mxB <= mnA + 1e-7) return false;
+      }
+    }
+    return true;
+  }
+  function domRect(i, th) {
+    var px = dX0 + i * dS + dT / 2,
+      c = Math.cos(th),
+      s = Math.sin(th);
+    var loc = [
+      [-dT, 0],
+      [0, 0],
+      [0, dH],
+      [-dT, dH],
+    ];
+    return loc.map(function (q) {
+      return [px + q[0] * c + q[1] * s, -q[0] * s + q[1] * c];
+    });
+  }
+  function handleRect(phi) {
+    var dx = -Math.cos(phi),
+      dy = Math.sin(phi),
+      nx = Math.sin(phi),
+      ny = Math.cos(phi);
+    var ex = P.x + dx * L,
+      ey = P.y + dy * L;
+    return [
+      [P.x + nx * hT, P.y + ny * hT],
+      [ex + nx * hT, ey + ny * hT],
+      [ex - nx * hT, ey - ny * hT],
+      [P.x - nx * hT, P.y - ny * hT],
+    ];
+  }
+  function maxNO(i, thMax, other) {
+    if (!overlap(domRect(i, thMax), other)) return thMax;
+    var lo = 0,
+      hi = thMax;
+    for (var it = 0; it < 30; it++) {
+      var m = (lo + hi) / 2;
+      if (overlap(domRect(i, m), other)) hi = m;
+      else lo = m;
+    }
+    return lo;
+  }
+  function buildF(w0) {
+    var a = [0],
+      th = 0,
+      w = w0;
+    for (var i = 0; i < 8000; i++) {
+      w += k * Math.sin(th - beta) * dtF;
+      th += w * dtF;
+      if (th >= Math.PI / 2) {
+        th = Math.PI / 2;
+        w = 0;
+      }
+      if (th < 0) {
+        th = 0;
+        w = 0;
+      }
+      a.push(th);
+    }
+    return a;
+  }
+  function Fl(tab, tau) {
+    if (tau <= 0) return 0;
+    var x = tau / dtF,
+      i = Math.floor(x);
+    if (i >= tab.length - 1) return tab[tab.length - 1];
+    var f = x - i;
+    return tab[i] * (1 - f) + tab[i + 1] * f;
+  }
+  function timeTo(tab, th) {
+    for (var i = 0; i < tab.length; i++) if (tab[i] >= th) return i * dtF;
+    return 1e9;
+  }
+  function spoonPhi(t) {
+    if (t < tc) return phi0;
+    var u = t - tc;
+    if (u < TA) return phi0 - (ws * u * u) / (2 * TA);
+    var u2 = u - TA;
+    if (u2 < T2) return phiR - ws * u2 + 0.5 * alphaS * u2 * u2;
+    return phi1;
+  }
+  function physicsSetup() {
+    var s = 0,
+      v = 0,
+      t = 0;
+    arcLen = Rarc * (psiB - psi0);
+    mTab = [0];
+    while (s < arcLen) {
+      var psi = psi0 + s / Rarc;
+      v += -(5 / 7) * Math.cos(psi) * mDt;
+      s += v * mDt;
+      t += mDt;
+      mTab.push(Math.min(s, arcLen));
+    }
+    Tarc = t;
+    v1 = v;
+    var T1 = Tarc + (xContact - C.x) / v1;
+    sg = T1 / tImpact;
+    sImp = arcLen + (xContact - C.x);
+    var lo = 0,
+      hi = 1,
+      thc;
+    for (var it = 0; it < 40; it++) {
+      var m = (lo + hi) / 2;
+      if (overlap(domRect(0, m), domRect(1, 0))) hi = m;
+      else lo = m;
+    }
+    thc = hi;
+    var a = 0.2,
+      b = 10;
+    for (it = 0; it < 40; it++) {
+      var w = (a + b) / 2;
+      var d = timeTo(buildF(w), thc);
+      if (d > Delta) a = w;
+      else b = w;
+    }
+    fTab = buildF((a + b) / 2);
+    for (var i = 0; i < N; i++) tDom.push(tImpact + i * Delta);
+    tc = tDom[7] + 3;
+    for (t = tDom[7]; t < tDom[7] + 3; t += 0.0005) {
+      if (overlap(domRect(7, Fl(fTab, t - tDom[7])), handleRect(phi0))) {
+        tc = t;
+        break;
+      }
+    }
+    tr = tc + TA;
+    var Tf = 4.2 - tr,
+      yRim = 0.54,
+      r;
+    ws = 4;
+    for (it = 0; it < 30; it++) {
+      phiR = phi0 - (ws * TA) / 2;
+      r = rotP(L, -0.02, -phiR);
+      var y0 = P.y + r[1];
+      var vyN = (yRim - y0 + 0.5 * G * Tf * Tf) / Tf;
+      ws = vyN / r[0];
+    }
+    phiR = phi0 - (ws * TA) / 2;
+    r = rotP(L, -0.02, -phiR);
+    xr = P.x + r[0];
+    yr = P.y + r[1];
+    vx = -ws * r[1];
+    vy = ws * r[0];
+    alphaS = (ws * ws) / (2 * (phiR - phi1));
+    T2 = ws / alphaS;
+    tauB = (vy + Math.sqrt(vy * vy + 2 * G * (yr - 0.18))) / G;
+    xb = xr + vx * tauB;
+    vImp = vy - G * tauB;
+    cupX = xb + 0.04;
+    omC = (2 * Math.PI + phiR) / tauB;
+    vb = 0.15 * -vImp;
+    Tbn = (2 * vb) / G;
+  }
+  function canvasTex(w, h, draw) {
+    var c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    var g = c.getContext("2d");
+    draw(g, w, h);
+    var t = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+  function build() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeae4da);
+    camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 100);
+    camera.position.set(0.9, 8.0, 8.6);
+    camera.lookAt(0.9, 0.35, -0.2);
+    scene.add(new THREE.HemisphereLight(0xfff8ee, 0x9a8f80, 0.75));
+    var sun = new THREE.DirectionalLight(0xfff0d8, 1.7);
+    sun.position.set(-6, 12, 7);
+    sun.target.position.set(1, 0, 0);
+    scene.add(sun.target);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    var sc = sun.shadow.camera;
+    sc.left = -9;
+    sc.right = 9;
+    sc.top = 9;
+    sc.bottom = -9;
+    sc.near = 1;
+    sc.far = 40;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+    var mt = canvasTex(1024, 1024, function (g, w, h) {
+      g.fillStyle = "#f3f1ed";
+      g.fillRect(0, 0, w, h);
+      for (var v = 0; v < 45; v++) {
+        var x = rnd() * w,
+          y = rnd() * h,
+          ang = rnd() * 6.28;
+        g.strokeStyle = "rgba(110,110,120," + (0.08 + rnd() * 0.2) + ")";
+        g.lineWidth = 0.5 + rnd() * 2.5;
+        g.beginPath();
+        g.moveTo(x, y);
+        for (var s = 0; s < 80; s++) {
+          ang += (rnd() - 0.5) * 0.6;
+          x += Math.cos(ang) * 9;
+          y += Math.sin(ang) * 9;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    });
+    mt.repeat.set(2, 1);
+    var counter = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 14),
+      new THREE.MeshStandardMaterial({ map: mt, roughness: 0.22, metalness: 0 }),
+    );
+    counter.rotation.x = -Math.PI / 2;
+    counter.position.set(1, 0, 0);
+    counter.receiveShadow = true;
+    scene.add(counter);
+    var wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 10),
+      new THREE.MeshStandardMaterial({ color: 0xe8dfcf, roughness: 0.9 }),
+    );
+    wall.position.set(1, 5, -6);
+    wall.receiveShadow = true;
+    scene.add(wall);
+    var wt = canvasTex(512, 128, function (g, w, h) {
+      for (var y = 0; y < h; y++) {
+        var c = 0.85 + 0.15 * Math.sin(y * 0.35 + Math.sin(y * 0.07) * 3);
+        g.fillStyle =
+          "rgb(" +
+          Math.floor(176 * c) +
+          "," +
+          Math.floor(122 * c) +
+          "," +
+          Math.floor(70 * c) +
+          ")";
+        g.fillRect(0, y, w, 1);
+      }
+      for (var i = 0; i < 30; i++) {
+        g.strokeStyle = "rgba(90,55,25,0.25)";
+        g.beginPath();
+        var yy = rnd() * h;
+        g.moveTo(0, yy);
+        for (var x = 0; x < w; x += 16) g.lineTo(x, yy + Math.sin(x * 0.02 + i) * 3);
+        g.stroke();
+      }
+    });
+    var wood = new THREE.MeshStandardMaterial({ map: wt, roughness: 0.6 });
+    function box(sx, sy, sz, mat, x, y, z, rz, parent) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(x, y, z);
+      m.rotation.z = rz || 0;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      (parent || scene).add(m);
+      return m;
+    }
+    var M = 40,
+      pa = psi0 - (8 * Math.PI) / 180;
+    for (var j = 0; j < M; j++) {
+      var a0 = pa + ((psiB - pa) * j) / M,
+        a1 = pa + ((psiB - pa) * (j + 1)) / M,
+        am = (a0 + a1) / 2;
+      var rb = Rarc + Rm + 0.03,
+        len = rb * (a1 - a0) + 0.01;
+      box(
+        len,
+        0.06,
+        0.42,
+        wood,
+        C.x + rb * Math.cos(am),
+        C.y + rb * Math.sin(am),
+        0,
+        am + Math.PI / 2,
+      );
+      var rr = Rarc + Rm - 0.03;
+      box(
+        rr * (a1 - a0) + 0.01,
+        0.14,
+        0.04,
+        wood,
+        C.x + rr * Math.cos(am),
+        C.y + rr * Math.sin(am),
+        0.21,
+        am + Math.PI / 2,
+      );
+      box(
+        rr * (a1 - a0) + 0.01,
+        0.14,
+        0.04,
+        wood,
+        C.x + rr * Math.cos(am),
+        C.y + rr * Math.sin(am),
+        -0.21,
+        am + Math.PI / 2,
+      );
+    }
+    box(
+      0.08,
+      0.3,
+      0.42,
+      wood,
+      C.x + Rarc * Math.cos(pa) - 0.02,
+      C.y + Rarc * Math.sin(pa) + 0.05,
+      0,
+      pa + Math.PI / 2,
+    );
+    [-150, -135, -120, -105].forEach(function (dg) {
+      var a = (dg * Math.PI) / 180;
+      var x = C.x + (Rarc + Rm + 0.06) * Math.cos(a);
+      var y = C.y + (Rarc + Rm + 0.06) * Math.sin(a);
+      if (y > 0.02) {
+        box(0.07, y, 0.07, wood, x, y / 2, 0.15);
+        box(0.07, y, 0.07, wood, x, y / 2, -0.15);
+      }
+    });
+    box(xBoardEnd - C.x, 0.04, 0.42, wood, (xBoardEnd + C.x) / 2, 0.02, 0);
+    box(
+      0.16,
+      0.02,
+      0.42,
+      wood,
+      (xBoardEnd + xRampEnd) / 2,
+      0.02,
+      0,
+      -Math.atan(0.04 / 0.15),
+    );
+    var mg = new THREE.Group();
+    var shell = new THREE.Mesh(
+      new THREE.SphereGeometry(Rm, 32, 24),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xcff2ff,
+        transparent: true,
+        opacity: 0.45,
+        roughness: 0.03,
+        metalness: 0,
+        clearcoat: 1,
+      }),
+    );
+    shell.castShadow = true;
+    mg.add(shell);
+    var sw = new THREE.Mesh(
+      new THREE.SphereGeometry(Rm * 0.75, 20, 14),
+      new THREE.MeshStandardMaterial({ color: 0x2a6fd6, roughness: 0.3 }),
+    );
+    sw.scale.set(1, 0.3, 0.55);
+    mg.add(sw);
+    var sw2 = sw.clone();
+    sw2.material = new THREE.MeshStandardMaterial({ color: 0xff7a2a, roughness: 0.3 });
+    sw2.rotation.x = Math.PI / 2;
+    sw2.scale.set(0.3, 1, 0.5);
+    mg.add(sw2);
+    scene.add(mg);
+    marble = mg;
+    var dm = new THREE.MeshStandardMaterial({ color: 0xf4ebd2, roughness: 0.45 }),
+      dk = new THREE.MeshStandardMaterial({ color: 0x2b2620, roughness: 0.6 });
+    for (var i = 0; i < N; i++) {
+      var g = new THREE.Group();
+      g.position.set(dX0 + i * dS + dT / 2, 0, 0);
+      box(dT, dH, dW, dm, -dT / 2, dH / 2, 0, 0, g);
+      box(dT + 0.006, 0.018, dW * 0.8, dk, -dT / 2, dH / 2, 0, 0, g);
+      var nP = (i % 3) + 1;
+      for (var q = 0; q < nP; q++) {
+        var pip = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.035, 0.035, dT + 0.008, 12),
+          dk,
+        );
+        pip.rotation.z = Math.PI / 2;
+        pip.position.set(-dT / 2, dH * 0.75, (q - (nP - 1) / 2) * 0.13);
+        g.add(pip);
+        var p2 = pip.clone();
+        p2.position.y = dH * 0.25;
+        g.add(p2);
+      }
+      scene.add(g);
+      domG.push(g);
+    }
+    var fu = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.3, 3), wood);
+    fu.rotation.x = -Math.PI / 2;
+    fu.position.set(P.x, 0.39 - 0.26, 0);
+    fu.castShadow = true;
+    fu.receiveShadow = true;
+    scene.add(fu);
+    var sm = new THREE.MeshStandardMaterial({
+      map: wt,
+      roughness: 0.55,
+      color: 0xe8c9a0,
+    });
+    spoonG = new THREE.Group();
+    spoonG.position.set(P.x, P.y, 0);
+    box(L, 2 * hT, 0.09, sm, -L / 2, 0, 0, 0, spoonG);
+    box(L - 0.2, 0.04, 0.07, sm, (L - 0.2) / 2, -0.005, 0, 0, spoonG);
+    var bowl = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      new THREE.MeshStandardMaterial({
+        map: wt,
+        color: 0xe8c9a0,
+        roughness: 0.55,
+        side: THREE.DoubleSide,
+      }),
+    );
+    bowl.scale.set(1, 0.45, 0.75);
+    bowl.position.set(L, 0, 0);
+    bowl.castShadow = true;
+    spoonG.add(bowl);
+    var rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.012, 6, 32), sm);
+    rim.rotation.x = Math.PI / 2;
+    rim.scale.set(1, 0.75, 1);
+    rim.position.set(L, 0, 0);
+    spoonG.add(rim);
+    scene.add(spoonG);
+    var st = canvasTex(64, 64, function (g, w, h) {
+      g.fillStyle = "#fbfaf6";
+      g.fillRect(0, 0, w, h);
+      for (var i = 0; i < 400; i++) {
+        var c = 225 + Math.floor(rnd() * 30);
+        g.fillStyle = "rgb(" + c + "," + c + "," + (c - 5) + ")";
+        g.fillRect(rnd() * w, rnd() * h, 2, 2);
+      }
+    });
+    cube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.16, 0.16),
+      new THREE.MeshStandardMaterial({ map: st, roughness: 0.85 }),
+    );
+    cube.castShadow = true;
+    scene.add(cube);
+    var cm = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.15,
+      side: THREE.DoubleSide,
+    });
+    var pts = [
+      [0, 0.04],
+      [0.2, 0.04],
+      [0.24, 0.08],
+      [0.29, 0.25],
+      [0.31, 0.4],
+      [0.29, 0.405],
+      [0.27, 0.37],
+      [0.24, 0.2],
+      [0.21, 0.11],
+      [0, 0.1],
+    ].map(function (p) {
+      return new THREE.Vector2(p[0], p[1]);
+    });
+    var cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), cm);
+    cup.position.set(cupX, 0, 0);
+    cup.castShadow = true;
+    cup.receiveShadow = true;
+    scene.add(cup);
+    var sau = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.4, 0.04, 40), cm);
+    sau.position.set(cupX, 0.02, 0);
+    sau.receiveShadow = true;
+    sau.castShadow = true;
+    scene.add(sau);
+    var hd = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 10, 20), cm);
+    hd.position.set(cupX + 0.36, 0.25, 0);
+    hd.castShadow = true;
+    scene.add(hd);
+  }
+  function update(t) {
+    var x, y, s;
+    if (t < tImpact) {
+      var t1 = t * sg;
+      if (t1 < Tarc) {
+        var fi = t1 / mDt,
+          i = Math.floor(fi),
+          f = fi - i;
+        s =
+          mTab[Math.min(i, mTab.length - 1)] * (1 - f) +
+          mTab[Math.min(i + 1, mTab.length - 1)] * f;
+        var psi = psi0 + s / Rarc;
+        x = C.x + Rarc * Math.cos(psi);
+        y = C.y + Rarc * Math.sin(psi);
+      } else {
+        s = arcLen + v1 * (t1 - Tarc);
+        x = C.x + (s - arcLen);
+        y = yFlat(x);
+      }
+    } else {
+      x = xContact - 0.12 * (1 - Math.exp(-(t - tImpact) / 0.35));
+      s = sImp - (xContact - x);
+      y = 0.15;
+    }
+    marble.position.set(x, y, 0);
+    marble.rotation.z = -s / Rm;
+    var phi = spoonPhi(t);
+    var th = [];
+    th[7] = maxNO(7, Fl(fTab, t - tDom[7]), handleRect(phi));
+    for (var i2 = 6; i2 >= 0; i2--)
+      th[i2] = maxNO(i2, Fl(fTab, t - tDom[i2]), domRect(i2 + 1, th[i2 + 1]));
+    for (var d = 0; d < N; d++) domG[d].rotation.z = -th[d];
+    spoonG.rotation.z = -phi;
+    if (t < tr) {
+      var r = rotP(L, -0.02, -phi);
+      cube.position.set(P.x + r[0], P.y + r[1], 0);
+      cube.rotation.z = -phi;
+    } else if (t < tr + tauB) {
+      var u = t - tr;
+      cube.position.set(xr + vx * u, yr + vy * u - 0.5 * G * u * u, 0);
+      cube.rotation.z = -phiR + omC * u;
+    } else {
+      var u2 = t - tr - tauB;
+      var yy = u2 < Tbn ? vb * u2 - 0.5 * G * u2 * u2 : 0;
+      cube.position.set(xb + vx * 0.08 * (1 - Math.exp(-u2 / 0.08)), 0.18 + yy, 0);
+      cube.rotation.z = 2 * Math.PI + 0.1 * Math.exp(-u2 / 0.07) * Math.sin(u2 * 40);
+    }
+  }
+  function yFlat(x) {
+    if (x < xBoardEnd) return 0.19;
+    if (x < xRampEnd) return 0.19 - (0.04 * (x - xBoardEnd)) / (xRampEnd - xBoardEnd);
+    return 0.15;
+  }
+  var ready = false;
+  window.pixelcodeSetup = function (o) {
+    if (ready) return;
+    if (o && o.width) {
+      W = o.width;
+      H = o.height;
+    }
+    var cv = window.__pixelcodeCanvas;
+    renderer = new THREE.WebGLRenderer({
+      canvas: cv,
+      antialias: true,
+      preserveDrawingBuffer: true,
+    });
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    physicsSetup();
+    build();
+    ready = true;
+  };
+  window.pixelcodeFrame = function (fi, tot) {
+    if (!ready) window.pixelcodeSetup({ width: W, height: H, totalFrames: tot });
+    var t = (fi - 1) / 24;
+    update(t);
+    renderer.render(scene, camera);
+    var gl = renderer.getContext();
+    if (gl && gl.finish) gl.finish();
+  };
+})();

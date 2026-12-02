@@ -1,0 +1,176 @@
+# harness post step: the gray structure render is traced into line art
+
+import bpy,sys,os,math,bmesh,random
+from mathutils import Vector
+out=sys.argv[1] if len(sys.argv)>1 else '/tmp/out'
+os.makedirs(out,exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc=bpy.context.scene
+sc.render.engine='BLENDER_EEVEE'
+sc.render.resolution_x=832;sc.render.resolution_y=448;sc.render.fps=24
+sc.frame_start=1;sc.frame_end=120
+try: sc.eevee.taa_render_samples=8
+except: pass
+w=bpy.data.worlds.new('W');sc.world=w;w.use_nodes=True
+w.node_tree.nodes['Background'].inputs[0].default_value=(0.5,0.5,0.55,1)
+def mat(n,c,m=0,r=0.5,a=1):
+ M=bpy.data.materials.new(n);M.use_nodes=True;b=M.node_tree.nodes['Principled BSDF']
+ b.inputs['Base Color'].default_value=(*c,1);b.inputs['Metallic'].default_value=m;b.inputs['Roughness'].default_value=r
+ if a<1:
+  try: b.inputs['Transmission Weight'].default_value=1
+  except Exception:
+   try: b.inputs['Transmission'].default_value=1
+   except Exception: pass
+ return M
+WOOD=mat('wood',(0.55,0.35,0.18));DARK=mat('dw',(0.35,0.2,0.1));STEEL=mat('st',(0.8,0.8,0.85),1,0.2);GL=mat('gl',(0.8,0.95,1),0,0.02,0.1);TIN=mat('tin',(0.6,0.62,0.65),1,0.35);RED=mat('red',(0.8,0.05,0.03),0,0.3)
+def sel(o):
+ bpy.ops.object.select_all(action='DESELECT');o.select_set(True);bpy.context.view_layer.objects.active=o
+def box(n,loc,size,M,rot=(0,0,0)):
+ bpy.ops.mesh.primitive_cube_add(location=loc,rotation=rot);o=bpy.context.object;o.name=n
+ o.scale=(size[0]/2,size[1]/2,size[2]/2);sel(o);bpy.ops.object.transform_apply(scale=True);o.data.materials.append(M);return o
+def parent(ch,pa):
+ bpy.context.view_layer.update();ch.parent=pa;ch.matrix_parent_inverse=pa.matrix_world.inverted()
+def key(o,f,loc=None,rot=None):
+ if loc is not None:
+  o.location=loc;o.keyframe_insert(data_path='location',frame=f)
+ if rot is not None:
+  o.rotation_euler=rot;o.keyframe_insert(data_path='rotation_euler',frame=f)
+def clamp(v): return max(0.0,min(1.0,v))
+# bench
+bench=box('bench',(0.9,0,-0.05),(10.2,3.6,0.1),DARK)
+# center pivot
+LZ=1.3;LH=0.08;ARM=1.6
+for yy in(-0.1,0.1):
+ box('pivot',(0,yy,(LZ+0.07)/2),(0.1,0.06,LZ+0.07),DARK)
+bpy.ops.mesh.primitive_cylinder_add(vertices=12,radius=0.025,depth=0.3,location=(0,0,LZ),rotation=(math.pi/2,0,0));pin=bpy.context.object;pin.data.materials.append(TIN)
+lev=box('lever',(0,0,LZ),(3.3,0.12,LH),WOOD)
+hook=box('hook',(-ARM,0,LZ-LH/2-0.015),(0.04,0.04,0.03),TIN);parent(hook,lev)
+# bucket hanging from lever's left end
+BUCK_DROP=0.4;BR=0.32;BD=0.4
+H0=Vector((-ARM,0,LZ-LH/2-BUCK_DROP))
+bpy.ops.mesh.primitive_cylinder_add(vertices=24,radius=BR,depth=BD,location=H0);bk=bpy.context.object;bk.name='bucket'
+bm=bmesh.new();bm.from_mesh(bk.data);bm.normal_update()
+top=[f for f in bm.faces if f.normal.z>0.9];bmesh.ops.delete(bm,geom=top,context='FACES');bm.to_mesh(bk.data);bm.free()
+m=bk.modifiers.new('s','SOLIDIFY');m.thickness=0.02;bk.data.materials.append(TIN)
+BV=BUCK_DROP-BD/2-0.015
+for s in(-1,1):
+ al=s*math.atan2(BR,BV);ln=math.hypot(BR,BV)
+ r=box('bail',(H0.x,H0.y+s*BR/2,H0.z+BD/2+BV/2),(0.015,0.015,ln),TIN,(al,0,0));parent(r,bk)
+# slope top platform, gate guides, gate
+PH=0.75
+plat=box('plat',(1.35,0,PH/2),(0.8,0.8,PH),WOOD)
+me=bpy.data.meshes.new('slope')
+vs=[(1.75,-0.4,0),(1.75,0.4,0),(1.75,0.4,PH),(1.75,-0.4,PH),(3.5,-0.4,0),(3.5,0.4,0)]
+fs=[(0,1,2,3),(0,4,5,1),(3,2,5,4),(0,3,4),(1,5,2)]
+me.from_pydata(vs,[],fs);me.update();slope=bpy.data.objects.new('slope',me);sc.collection.objects.link(slope);me.materials.append(WOOD)
+GX=ARM;GH=LZ-LH/2-PH
+for yy in(-0.33,0.33):
+ box('guide',(GX,yy,PH+0.475),(0.08,0.04,0.95),DARK)
+gate=box('gate',(GX,0,PH+GH/2),(0.06,0.6,GH),WOOD)
+for zz in(0.12,0.38):
+ gb=box('gatebar',(GX-0.04,0,PH+zz),(0.03,0.6,0.05),DARK);parent(gb,gate)
+for s in(-1,1):
+ st=box('strap',(GX,s*0.08,LZ),(0.05,0.03,LH+0.06),TIN);parent(st,gate)
+# red toy car parked behind the gate
+CX0=1.33
+car=bpy.data.objects.new('car',None);sc.collection.objects.link(car);car.location=(CX0,0,PH)
+parts=[box('carbody',(CX0,0,PH+0.11),(0.4,0.24,0.12),RED),box('cabin',(CX0-0.04,0,PH+0.215),(0.2,0.2,0.09),RED)]
+for dx in(-0.13,0.13):
+ for dy in(-0.135,0.135):
+  bpy.ops.mesh.primitive_cylinder_add(vertices=12,radius=0.05,depth=0.03,location=(CX0+dx,dy,PH+0.05),rotation=(math.pi/2,0,0));wh=bpy.context.object;wh.data.materials.append(DARK);parts.append(wh)
+for p in parts: parent(p,car)
+# tower of 12 blocks at the foot of the slope
+TX=3.95;BS=0.18
+blocks=[]
+for i in range(12):
+ b=box('blk%d'%i,(TX,0,BS/2+(BS+0.001)*i),(BS,BS,BS),WOOD);b.rotation_euler=(0,0,0.1*(i%2));blocks.append(b)
+# two separate ramps
+def ramp(n,A,B,wd):
+ A=Vector(A);B=Vector(B);d=B-A;L=d.length;d.normalize()
+ hz=math.hypot(d.x,d.y);yaw=math.atan2(d.y,d.x);phi=math.atan2(-d.z,hz)
+ nr=Vector((math.sin(phi)*math.cos(yaw),math.sin(phi)*math.sin(yaw),math.cos(phi)))
+ sd=Vector((-math.sin(yaw),math.cos(yaw),0));hd=Vector((math.cos(yaw),math.sin(yaw),0))
+ th=0.04;mid=(A+B)/2;rot=(0,phi,yaw)
+ box(n,mid-nr*th/2,(L,wd,th),WOOD,rot)
+ for s in(-1,1):
+  box(n+'rail',mid+sd*(s*(wd/2+0.01))+nr*0.025,(L,0.02,0.05),WOOD,rot)
+ for P,ox in((A,0.06),(B,-0.06)):
+  Q=P+hd*ox;h=P.z-0.06;box(n+'leg',(Q.x,Q.y,h/2),(0.05,0.05,h),DARK)
+ return A,d,nr,L,yaw
+R1=ramp('ramp1',(-3.4,-0.13,1.6),(-2.0,-0.13,1.28),0.22)
+R2=ramp('ramp2',(-3.0,1.5,2.0),(-1.95,0.35,1.33),0.32)
+r1=0.09;r2=0.15
+bpy.ops.mesh.primitive_uv_sphere_add(radius=r1,location=(0,0,2));s1=bpy.context.object;s1.name='steel';s1.data.materials.append(STEEL)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=r2,location=(0,0,2));s2=bpy.context.object;s2.name='marble';s2.data.materials.append(GL)
+bpy.ops.object.light_add(type='SUN',location=(0,0,5));L=bpy.context.object;L.data.energy=3;L.rotation_euler=(0.6,0.2,0.5)
+bpy.ops.object.light_add(type='AREA',location=(0,-4,4));A=bpy.context.object;A.data.energy=600;A.data.size=5;A.rotation_euler=(0.8,0,0)
+bpy.ops.object.camera_add(location=(1.8,-8.0,3.9));cam=bpy.context.object;sc.camera=cam;cam.data.lens=25
+cam.rotation_euler=(Vector((0.9,0.3,0.9))-cam.location).to_track_quat('-Z','Y').to_euler()
+# ---------- deterministic motion ----------
+TH=math.radians(11)
+T0=50;T1=62
+def theta(f):
+ if f<=T0: return 0.0
+ if f>=T1: return TH
+ u=(f-T0)/float(T1-T0);return TH*u*u*(3-2*u)
+def bucket_c(f):
+ t=theta(f);return Vector((-ARM*math.cos(t),0,LZ-ARM*math.sin(t)-LH/2-BUCK_DROP))
+def gate_z(f):
+ t=theta(f);return LZ+ARM*math.sin(t)-(LH/2)*math.cos(t)-GH/2
+BOT=-BD/2+0.02
+OFF1=Vector((-0.14,-0.13,BOT+r1));OFF2=Vector((-0.08,0.12,BOT+r2))
+def ball(f,R,r,s0,f0,f1,fl,off):
+ A0,d,nr,Lr,yaw=R
+ rp=lambda s:A0+d*s+nr*r
+ if f<=f0: return rp(s0),(0,0,yaw)
+ if f<=f1:
+  u=(f-f0)/(f1-f0);s=s0+(Lr-s0)*u*u;return rp(s),(0,(s-s0)/r,yaw)
+ roll=(Lr-s0)/r
+ if f<fl:
+  u=(f-f1)/(fl-f1);P0=rp(Lr);P1=bucket_c(fl)+off
+  return Vector((P0.x+(P1.x-P0.x)*u,P0.y+(P1.y-P0.y)*u,P0.z+(P1.z-P0.z)*u*u)),(0,roll,yaw)
+ return bucket_c(f)+off,(0,roll,yaw)
+E1=1.75-CX0;SL=math.hypot(1.75,PH);SA=math.atan2(PH,1.75);SC=1.75/SL;SS=PH/SL
+S_HIT=E1+SL+(TX-BS/2-0.2-3.5)
+C0=66;CH=90;CE=102
+def car_s(f):
+ if f<=C0: return 0.0
+ if f<=CH: u=(f-C0)/float(CH-C0);return S_HIT*u*u
+ if f<=CE: u=(f-CH)/float(CE-CH);return S_HIT+0.18*(1-(1-u)**2)
+ return S_HIT+0.18
+def track(s):
+ if s<=E1: p=Vector((CX0+s,0,PH))
+ elif s<=E1+SL:
+  dd=s-E1;p=Vector((1.75+dd*SC,0,PH-dd*SS))
+ else: p=Vector((3.5+(s-E1-SL),0,0.0))
+ k=clamp((s-E1+0.1)/0.2)*clamp((E1+SL+0.1-s)/0.2)
+ return p,SA*k
+OFFS=[(0.36,0.07),(0.52,-0.25),(0.70,0.28),(0.88,-0.03),(0.38,0.46),(0.21,-0.53),(1.08,0.42),(1.19,-0.35),(-0.21,0.45),(-0.28,-0.46),(1.47,0.08),(0.70,-0.63)]
+FIN=[(TX+a,b) for a,b in OFFS]
+random.seed(3)
+FROT=[((i%2)*math.pi/2,((i//2)%2)*math.pi/2,random.uniform(-1.2,1.2)) for i in range(12)]
+Z0=BS/2
+for f in range(1,121):
+ t=theta(f)
+ key(lev,f,rot=(0,-t,0))
+ key(bk,f,loc=bucket_c(f))
+ key(gate,f,loc=(GX,0,gate_z(f)))
+ p,ro=ball(f,R1,r1,0.1,4,24,29,OFF1);key(s1,f,loc=p,rot=ro)
+ p,ro=ball(f,R2,r2,0.15,10,43,48,OFF2);key(s2,f,loc=p,rot=ro)
+ p,pitch=track(car_s(f));key(car,f,loc=p,rot=(0,pitch,0))
+ for i,b in enumerate(blocks):
+  z0=BS/2+(BS+0.001)*i;xf,yf=FIN[i];r0=(0,0,0.1*(i%2));rf=FROT[i]
+  if i==0: fs=CH;T=8
+  else: fs=CH+1+(i-1)//2;T=max(5,int(round(math.sqrt(2*(z0-Z0)/9.8)*24)))
+  if f<=fs: key(b,f,loc=(TX,0,z0),rot=r0)
+  elif f>=fs+T: key(b,f,loc=(xf,yf,Z0),rot=rf)
+  else:
+   u=(f-fs)/float(T)
+   if i==0:
+    e=1-(1-u)**2;loc=(TX+(xf-TX)*e,yf*e,Z0)
+   else:
+    loc=(TX+(xf-TX)*u,yf*u,z0-(z0-Z0)*u*u)
+   key(b,f,loc=loc,rot=tuple(r0[k]+(rf[k]-r0[k])*u for k in range(3)))
+for f in range(1,121):
+ sc.frame_set(f);sc.render.filepath=os.path.join(out,'frame_%04d.png'%f);bpy.ops.render.render(write_still=True)
+print('OK')
